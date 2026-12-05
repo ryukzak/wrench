@@ -10,13 +10,20 @@ import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Wrench.Isa.Acc32
 import Wrench.Machine.Memory
 import Wrench.Machine.Types
+import Wrench.Report.View (CheckEnv (..), compileTemplate, renderTemplate)
 import Wrench.Translator (translate)
 
 tests :: TestTree
 tests =
     testGroup
         "ISA"
-        [ testCase "bgtz taken (acc > 0)" $ do
+        [ testCase "flags view: clear flags as dashes, bits with :bin" $ do
+            let st = mkState Halt 0
+                render t =
+                    (`renderTemplate` StateEnv{seLabels = mempty, seState = st, seFinal = st}) . snd
+                        <$> compileTemplate (CheckEnv 0 []) views t
+            render "{flags} {flags:sym} {flags:bin} {V}{C}" @?= Right "-- -- 00 00"
+        , testCase "bgtz taken (acc > 0)" $ do
             runBranch (Bgz 100) 5 @?= 100
         , testCase "bgtz not taken (acc == 0)" $ do
             runBranch (Bgz 100) 0 @?= 10

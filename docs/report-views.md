@@ -35,11 +35,12 @@ Every expression a report `view` can use inside `{...}`. `[...]` is optional, `a
 
 ## acc32
 
-| View               | Description                |
-| ------------------ | -------------------------- |
-| `{Acc[:dec\|hex]}` | Accumulator.               |
-| `{V}`              | Overflow flag, `1` or `0`. |
-| `{C}`              | Carry flag, `1` or `0`.    |
+| View                 | Description                                             |
+| -------------------- | ------------------------------------------------------- |
+| `{Acc[:dec\|hex]}`   | Accumulator.                                            |
+| `{flags[:sym\|bin]}` | Flags `VC`: set flags as letters (`V-`) or bits (`10`). |
+| `{V}`                | Overflow flag, `1` or `0`.                              |
+| `{C}`                | Carry flag, `1` or `0`.                                 |
 
 ## f32a
 
@@ -59,25 +60,29 @@ Every expression a report `view` can use inside `{...}`. `[...]` is optional, `a
 
 ## m68k
 
-| View              | Description                           |
-| ----------------- | ------------------------------------- |
-| `{SR[:bin]}`      | Status register flags `NZVC` as bits. |
-| `{D0[:dec\|hex]}` | Data register `D0`.                   |
-| `{D1[:dec\|hex]}` | Data register `D1`.                   |
-| `{D2[:dec\|hex]}` | Data register `D2`.                   |
-| `{D3[:dec\|hex]}` | Data register `D3`.                   |
-| `{D4[:dec\|hex]}` | Data register `D4`.                   |
-| `{D5[:dec\|hex]}` | Data register `D5`.                   |
-| `{D6[:dec\|hex]}` | Data register `D6`.                   |
-| `{D7[:dec\|hex]}` | Data register `D7`.                   |
-| `{A0[:dec\|hex]}` | Address register `A0`.                |
-| `{A1[:dec\|hex]}` | Address register `A1`.                |
-| `{A2[:dec\|hex]}` | Address register `A2`.                |
-| `{A3[:dec\|hex]}` | Address register `A3`.                |
-| `{A4[:dec\|hex]}` | Address register `A4`.                |
-| `{A5[:dec\|hex]}` | Address register `A5`.                |
-| `{A6[:dec\|hex]}` | Address register `A6`.                |
-| `{A7[:dec\|hex]}` | Address register `A7`.                |
+| View                 | Description                                                   |
+| -------------------- | ------------------------------------------------------------- |
+| `{flags[:sym\|bin]}` | Flags `NZVC`: set flags as letters (`-Z--`) or bits (`0100`). |
+| `{N}`                | Negative flag, `1` or `0`.                                    |
+| `{Z}`                | Zero flag, `1` or `0`.                                        |
+| `{V}`                | Overflow flag, `1` or `0`.                                    |
+| `{C}`                | Carry flag, `1` or `0`.                                       |
+| `{D0[:dec\|hex]}`    | Data register `D0`.                                           |
+| `{D1[:dec\|hex]}`    | Data register `D1`.                                           |
+| `{D2[:dec\|hex]}`    | Data register `D2`.                                           |
+| `{D3[:dec\|hex]}`    | Data register `D3`.                                           |
+| `{D4[:dec\|hex]}`    | Data register `D4`.                                           |
+| `{D5[:dec\|hex]}`    | Data register `D5`.                                           |
+| `{D6[:dec\|hex]}`    | Data register `D6`.                                           |
+| `{D7[:dec\|hex]}`    | Data register `D7`.                                           |
+| `{A0[:dec\|hex]}`    | Address register `A0`.                                        |
+| `{A1[:dec\|hex]}`    | Address register `A1`.                                        |
+| `{A2[:dec\|hex]}`    | Address register `A2`.                                        |
+| `{A3[:dec\|hex]}`    | Address register `A3`.                                        |
+| `{A4[:dec\|hex]}`    | Address register `A4`.                                        |
+| `{A5[:dec\|hex]}`    | Address register `A5`.                                        |
+| `{A6[:dec\|hex]}`    | Address register `A6`.                                        |
+| `{A7[:dec\|hex]}`    | Address register `A7`.                                        |
 
 ## risc-iv-32
 

@@ -27,7 +27,7 @@ import Wrench.Machine.Memory
 import Wrench.Machine.Types
 import Wrench.Machine.Word
 import Wrench.Report
-import Wrench.Report.View (Format (..), format, lit, mkView)
+import Wrench.Report.View (withRenames)
 import Wrench.Translator.Parser.Misc
 import Wrench.Translator.Parser.Types
 import Wrench.Translator.Types
@@ -484,18 +484,21 @@ instance (IsWord w) => Inspectable (M68kSt w) where
     ioStreams M68kSt{mem = IoMem{mIoStreams}} = mIoStreams
     isHalted M68kSt{stopped} = stopped
     views =
-        mkView
-            (lit "SR" *> format [Bin] Bin)
-            "Status register flags `NZVC` as bits."
-            (\StateEnv{seState} _ -> statusBits seState)
-            : [ valueView (show r) ("Data register `" <> show r <> "`.") (fromMaybe 0 . (!? r) . dataRegs . seState)
-              | r <- dataRegisters
-              ]
+        withRenames [("SR", "flags")] $
+            flagsView
+                "flags"
+                "Flags `NZVC`: set flags as letters (`-Z--`) or bits (`0100`)."
+                [ ("N", "Negative", nFlag . seState)
+                , ("Z", "Zero", zFlag . seState)
+                , ("V", "Overflow", vFlag . seState)
+                , ("C", "Carry", cFlag . seState)
+                ]
+                <> [ valueView (show r) ("Data register `" <> show r <> "`.") (fromMaybe 0 . (!? r) . dataRegs . seState)
+                   | r <- dataRegisters
+                   ]
                 <> [ valueView (show r) ("Address register `" <> show r <> "`.") (fromMaybe 0 . (!? r) . addrRegs . seState)
                    | r <- addrRegisters
                    ]
-        where
-            statusBits M68kSt{nFlag, zFlag, vFlag, cFlag} = foldMap (\f -> if f then "1" else "0") [nFlag, zFlag, vFlag, cFlag]
 
 indirectAddr f r index = do
     M68kSt{addrRegs, dataRegs} <- get

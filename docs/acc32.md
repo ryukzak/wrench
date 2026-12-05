@@ -18,8 +18,9 @@ Comments in Acc32 assembly code are denoted by the `;` character.
 ## ISA Specific State Views
 
 - `Acc:dec`, `Acc:hex` -- `Acc` register.
-- `V` -- Overflow flag.
-- `C` -- Carry flag.
+- `flags`, `flags:sym` -- Flags `VC`, set as a letter, clear as `-`: `V-`.
+- `flags:bin` -- Flags as bits: `10`.
+- `V`, `C` -- One flag, `1` or `0`.
 
 ## Instructions
 

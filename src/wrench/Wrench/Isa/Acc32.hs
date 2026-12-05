@@ -274,12 +274,11 @@ instance (IsWord w) => Inspectable (Acc32St w) where
     ioStreams Acc32St{ram = IoMem{mIoStreams}} = mIoStreams
     isHalted Acc32St{stopped} = stopped
     views =
-        [ valueView "Acc" "Accumulator." (acc . seState)
-        , flagView "V" "Overflow flag, `1` or `0`." (bit . overflowFlag . seState)
-        , flagView "C" "Carry flag, `1` or `0`." (bit . carryFlag . seState)
-        ]
-        where
-            bit f = if f then "1" else "0"
+        valueView "Acc" "Accumulator." (acc . seState)
+            : flagsView
+                "flags"
+                "Flags `VC`: set flags as letters (`V-`) or bits (`10`)."
+                [("V", "Overflow", overflowFlag . seState), ("C", "Carry", carryFlag . seState)]
 
 instance (IsWord w) => Machine (Acc32St w) (Acc32Isa w w) w where
     instructionFetch = do
