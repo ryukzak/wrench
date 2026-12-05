@@ -12,6 +12,7 @@ module Wrench.Report (
     ReportViews,
     valueView,
     flagView,
+    flagsView,
     showValue,
     showValues,
 ) where
@@ -172,6 +173,16 @@ valueView name doc f = mkView (lit name *> format [Dec, Hex] Dec) doc $ \e fmt -
 -- | A view without arguments or format.
 flagView :: Text -> Text -> (env -> Text) -> View env
 flagView name doc f = mkView (lit name) doc (\e () -> f e)
+
+-- | Condition flags, given as @(letter, name, value)@: one @{X}@ view per
+-- flag, @1@ or @0@, and a combined view, @-Z-C@ by default or bits with @bin@.
+flagsView :: Text -> Text -> [(Text, Text, env -> Bool)] -> [View env]
+flagsView name doc flags =
+    mkView (lit name *> format [Sym, Bin] Sym) doc (\e fmt -> foldMap (\(l, _, f) -> render fmt l (f e)) flags)
+        : [flagView l (n <> " flag, `1` or `0`.") (render Bin l . f) | (l, n, f) <- flags]
+    where
+        render Bin _ isSet = if isSet then "1" else "0"
+        render _ l isSet = if isSet then l else "-"
 
 showValue :: (Integral a, Show a) => Format -> a -> Text
 showValue Hex = toText . word32ToHex

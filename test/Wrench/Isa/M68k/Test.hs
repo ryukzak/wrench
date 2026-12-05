@@ -14,6 +14,7 @@ import Text.Megaparsec.Pos (initialPos)
 import Wrench.Isa.M68k
 import Wrench.Machine.Memory
 import Wrench.Machine.Types
+import Wrench.Report.View (CheckEnv (..), compileTemplate, renderTemplate)
 import Wrench.Translator.Parser.Types (MnemonicParser (..))
 import Wrench.Translator.Types (DerefMnemonic (..), Ref (..))
 
@@ -21,7 +22,14 @@ tests :: TestTree
 tests =
     testGroup
         "ISA"
-        [ testCase "Byte arithmetic operations" $ do
+        [ testCase "flags view: symbols by default, bits with :bin; SR is renamed" $ do
+            let st = st0{zFlag = True, cFlag = True}
+                render t =
+                    (`renderTemplate` StateEnv{seLabels = mempty, seState = st, seFinal = st}) . snd
+                        <$> compileTemplate (CheckEnv 0 []) views t
+            render "{flags} {flags:sym} {flags:bin} {N}{Z}{V}{C}" @?= Right "-Z-C -Z-C 0101 0101"
+            render "{SR} {SR:bin}" @?= Right "-Z-C 0101"
+        , testCase "Byte arithmetic operations" $ do
             let M68kSt{dataRegs} = simulate "add.b D1, D0" st0{dataRegs = insert D1 3 $ insert D0 4 dataRegs0}
              in (dataRegs !? D0) @?= Just 7
             let M68kSt{dataRegs, zFlag} = simulate "add.b D1, D0" st0{dataRegs = insert D1 0xFF $ insert D0 1 dataRegs0}
