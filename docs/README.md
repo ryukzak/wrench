@@ -350,35 +350,18 @@ Each report configuration can include the following fields:
 - **Description:** Text template to print log records. In the template, you can use state view expressions in curly brackets.
 - **Example:** `program counter: {pc}`
 
-[Report views](report-views.md) lists every expression of every ISA with a one-line description. It is generated from the source, so it is always complete.
+[Report views](report-views.md) lists every view: the [shared ones](report-views.md#all-isas) and each ISA's own. It is generated from the source, so it is always complete.
 
 Every expression is checked before the simulation starts. An unknown name, a format the expression does not take, a non-number where a number belongs, a memory range outside `memory_size`, or an IO address missing from `memory_mapped_io` stops the run with an error naming the report, the expression and its usage, e.g. `report "log": {pc:bin}: unknown format 'bin', one of: dec, hex, usage: {pc[:dec|hex]}`. Names are case-sensitive; for a near miss the error suggests the closest names (`{acc}` -> `did you mean {Acc[:dec|hex]}?`).
 
-General state view expressions implemented for all ISAs:
+Notes on the shared views:
 
-- `pc:dec`, `pc:hex` -- Print program counter in decimal or hexadecimal format.
-- `pc:label` -- Print `@label-name` if current program counter is assigned with a label.
-- `instruction:next` -- Print the next instruction to execute, or `-` when the machine has halted.
-- `instruction:prev` -- Print the instruction that was just executed, or `-` for the initial state (before any instruction has run).
-- `mem:dump:<a>:<b>` -- Print memory dump between addresses `<a>` and `<b>`.
-- `io:<a>:dec`, `io:<a>:sym`, `io:<a>:hex` -- Print the IO port at `<a>` as `[remaining input] >>> [output]`: `[66,67] >>> [65]`, or `"BC" >>> "A"` in `sym`, which prints `\0` and `\n` as escapes and other codes outside 32..126 as `?`.
-
-Execution and memory statistics. These are typically used with `slice: last` to emit one final summary line; the values are the totals for the whole run.
-
-- `sim:instruction-count` -- Number of instructions executed so far. With `slice: all` it shows the running step counter (0, 1, 2, ...); with `slice: last` it shows the total for the run.
-- `layout:sections-size` -- Sum of byte sizes of all sections (no gaps from `.org`).
-- `layout:text-sections-size`, `layout:data-sections-size` -- Same, split by section kind.
-- `layout:text-ranges` -- Address ranges of all declared `.text` sections (e.g. `0x0..0x27, 0x40..0x5b`). Hex by default; `:dec` / `:hex` suffix to override.
-- `layout:data-ranges` -- Address ranges of all declared `.data` sections. Same `:dec`/`:hex` suffix.
-- `mem:instr-ranges` -- Address ranges of instruction fetches at runtime, rendered as comma-separated `lo..hi` clusters (e.g. `0x0..0x4b, 0x8c..0xbf`). On an ISA with an instruction register this includes instructions read into it but never executed. Addresses are hex by default; append `:dec` or `:hex` to override (e.g. `{mem:instr-ranges:dec}` -> `0..75, 140..191`).
-- `mem:data-ranges` -- Address ranges of data reads and writes (merged into one set). Same `:dec`/`:hex` suffix.
-- `mem:io-ranges` -- Address ranges of memory-mapped IO accesses. Same `:dec`/`:hex` suffix.
-- `mem:table` -- Multi-line address-space table that puts the above together: one row per declared `text`/`data` section, one per IO cluster, and `x` rows for free regions (split at access boundaries, so the stack gets its own row). Columns: `Kind`, `Range`, `Bytes`, `Accessed`, `Coverage`. The `Bytes` column sums to `memory_size` as a built-in sanity check.
-- `profile` -- Multi-line table of how often each instruction ran and its memory accesses, one row per address. Columns: `Address`, `Exec` (times executed), `Read` and `Write` (accesses per execution; the fetch is a read), `Instruction` (with its labels). When the accesses differ between executions (e.g. a wasm32 `if` that enters or skips its body), the instruction gets one row per variant, and the extra rows show `"` (ditto) for the address and the instruction. Covers the whole run whatever the slice.
-- `mem:accesses` -- Memory accesses made by the instruction that produced this state, its own fetch included. One access per operation, so a word read counts once whatever its width. How many reads a fetch costs is set by the ISA, see *Instruction Fetch* in [acc32](acc32.md#instruction-fetch), [f32a](f32a.md#instruction-fetch), [m68k](m68k.md#instruction-fetch), [risc-iv](risc-iv.md#instruction-fetch), [vliw-iv](vliw-iv.md#instruction-fetch) and [wasm32](wasm32.md). With `slice: all` it shows what each instruction cost; the initial state reports `0`.
-- `mem:reads`, `mem:writes` -- The same, split by direction. An instruction fetch counts as a read.
-- `mem:accesses-total`, `mem:reads-total`, `mem:writes-total` -- The same three for the whole run so far.
-- `isa-specific` -- ISA-specific summary block. Each architecture fills it with its own stat lines (e.g. `vliw:load-percent` + `vliw:avg-load` + `vliw:bundles-by-load` on vliw-iv; `f32a:data-stack-max` + `f32a:return-stack-max` on f32a); architectures without any render an empty block. Lets one report template stay uniform across ISAs, naming no ISA-specific view.
+- Run-wide stats (`sim:instruction-count`, `layout:*`, `mem:*-ranges`, `mem:*-total`) are usually used with `slice: last` to print one summary line. With `slice: all`, `sim:instruction-count` is a step counter: 0, 1, 2, ...
+- Address ranges (`layout:*-ranges`, `mem:*-ranges`) print as `lo..hi` clusters, hex by default: `0x0..0x4b, 0x8c..0xbf`. On an ISA with an instruction register, `mem:instr-ranges` includes instructions read into it but never executed.
+- `io:<a>` prints `[remaining input] >>> [output]`: `[66,67] >>> [65]`. With `sym`: `"BC" >>> "A"`, `\0` and `\n` as escapes, other codes outside 32..126 as `?`.
+- `mem:accesses` counts one access per operation, so a word read counts once whatever its width. How many reads a fetch costs is set by the ISA, see *Instruction Fetch* in [acc32](acc32.md#instruction-fetch), [f32a](f32a.md#instruction-fetch), [m68k](m68k.md#instruction-fetch), [risc-iv](risc-iv.md#instruction-fetch), [vliw-iv](vliw-iv.md#instruction-fetch) and [wasm32](wasm32.md). The initial state reports `0`.
+- `profile` columns: `Address`, `Exec` (times executed), `Read` and `Write` (accesses per execution; the fetch is a read), `Instruction`. When the accesses differ between executions (e.g. a wasm32 `if` that enters or skips its body), the instruction gets one row per variant; extra rows show `"` (ditto) for the address and the instruction. It covers the whole run whatever the slice.
+- `isa-specific` lets one report template stay the same across ISAs: each ISA fills it with its own stats, e.g. `vliw:load-percent` on vliw-iv, `f32a:data-stack-max` on f32a.
 
 Example -- print a stats summary after the simulation finishes:
 
@@ -399,7 +382,7 @@ reports:
 
 Comparing `layout:*-size` with `mem:*-ranges` reveals which declared bytes the program actually touched and which addresses it accessed outside any declared section -- the stack region is a typical example.
 
-For the same picture in one shot, use `{mem:table}` -- it walks the whole address space and renders one row per section / IO cluster / free span. A typical output looks like:
+For the same picture in one shot, use `{mem:table}` -- it walks the whole address space and renders one row per section / IO cluster / free span. Columns: `Kind`, `Range`, `Bytes`, `Accessed`, `Coverage`; `Bytes` sums to `memory_size`. A typical output looks like:
 
 ```text
 Kind  Range         Bytes  Accessed                    Coverage
@@ -412,8 +395,6 @@ data  0x0e4..0x0f9     22  0x0e4..0x0ee, 0x0f5..0x0f9       72%   <- partial: mi
 x     0x1fc..0x1ff      4  0x1fc..0x1ff                    100%  <- undeclared use (stack)
 x     0x200..0x2ff    256  -                                 0%
 ```
-
-For ISA-specific state views, see the respective architecture documentation.
 
 ##### `assert`
 

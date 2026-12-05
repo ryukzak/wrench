@@ -302,9 +302,7 @@ addi rd, rs1, k / / /
 
 ## ISA Specific State Views
 
-- `<reg>:dec`, `<reg>:hex` -- View the value of a specific register in decimal or hexadecimal format.
-
-Available registers: `zero`, `ra`, `sp`, `gp`, `tp`, `t0`-`t6`, `s0fp`, `s1`-`s11`, `a0`-`a7`.
+See [vliw-iv report views](report-views.md#vliw-iv).
 
 ### Slot utilization (parallelism)
 
