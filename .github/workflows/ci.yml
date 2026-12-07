@@ -147,18 +147,8 @@ jobs:
       - run: git diff --exit-code
 
   haddock:
-    needs:
-      - wrench
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
 
@@ -183,11 +173,27 @@ jobs:
         id: docs
         run: echo "path=$(stack path --dist-dir)/doc/html/wrench" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/configure-pages@v5
-
       - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/master'
         with:
           path: ${{ steps.docs.outputs.path }}
+
+  deploy-haddock:
+    needs:
+      - wrench
+      - haddock
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
 
       - name: Deploy to GitHub Pages
         id: deployment
