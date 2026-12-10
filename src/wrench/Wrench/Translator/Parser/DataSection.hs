@@ -48,7 +48,7 @@ dataValue cstart =
             hspace1
             values <- concat <$> sepBy item (try comma)
             eol' cstart
-            pure values
+            return values
 
 stringArray :: (Num a) => Parser [a]
 stringArray = do
