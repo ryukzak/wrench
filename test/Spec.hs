@@ -287,6 +287,8 @@ tests =
                 , goldenSimulate VliwIv "test/golden/vliw-iv/sb.s" "test/golden/vliw-iv/sb.yaml"
                 , goldenSimulate VliwIv "test/golden/vliw-iv/hello.s" "test/golden/vliw-iv/hello.yaml"
                 , goldenSimulate VliwIv "test/golden/vliw-iv/halt.s" "test/golden/vliw-iv/halt.yaml"
+                , goldenSimulate VliwIv "test/golden/vliw-iv/ctrl_order.s" "test/golden/vliw-iv/ctrl_order_seed_1.yaml"
+                , goldenSimulate VliwIv "test/golden/vliw-iv/ctrl_order.s" "test/golden/vliw-iv/ctrl_order_seed_42.yaml"
                 , testGroup
                     "Factorial"
                     [ goldenSimulate VliwIv "test/golden/vliw-iv/factorial.s" "test/golden/vliw-iv/factorial_input_5.yaml"

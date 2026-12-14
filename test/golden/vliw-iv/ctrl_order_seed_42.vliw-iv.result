@@ -1,0 +1,16 @@
+---
+# trace
+256:	VliwIvIsa {memOp = NopM, alu1Op = Addi {addiRd = T0, addiRs1 = Zero, addiK = 0}, alu2Op = NopA, ctrlOp = NopC}	@_start
+270:	VliwIvIsa {memOp = Lw {lwRd = A0, lwOffsetRs1 = MemRef {mrOffset = 0, mrReg = T0}}, alu1Op = NopA, alu2Op = NopA, ctrlOp = Blt {bltRs1 = A0, bltRs2 = Zero, bltK = 28}}	
+298:	VliwIvIsa {memOp = NopM, alu1Op = Addi {addiRd = A2, addiRs1 = Zero, addiK = 7}, alu2Op = NopA, ctrlOp = Bnez {bnezRs1 = A2, bnezK = 28}}	@mem_seen
+326:	VliwIvIsa {memOp = NopM, alu1Op = Addi {addiRd = Ra, addiRs1 = Zero, addiK = 100}, alu2Op = NopA, ctrlOp = NopC}	@alu_seen
+340:	VliwIvIsa {memOp = NopM, alu1Op = Mv {mvRd = A3, mvRs = Ra}, alu2Op = NopA, ctrlOp = Jal {jalRd = Ra, jalK = 14}}	
+354:	VliwIvIsa {memOp = NopM, alu1Op = Mv {mvRd = A4, mvRs = Ra}, alu2Op = Addi {addiRd = S1, addiRs1 = Zero, addiK = 1}, ctrlOp = Halt}	@link_seen
+354:	-	@link_seen
+---
+# result
+s1 = 1
+a0 = -5
+a2 = 7
+a3 = 100
+a4 = 354

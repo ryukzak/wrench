@@ -1,0 +1,22 @@
+limit: 20
+memory_size: 0x200
+seed: 1
+reports:
+  - name: trace
+    slice: all
+    view: |
+      {pc}:	{instruction:next}	{pc:label}
+  - name: result
+    slice: last
+    view: |
+      s1 = {s1:dec}
+      a0 = {a0:dec}
+      a2 = {a2:dec}
+      a3 = {a3:dec}
+      a4 = {a4:dec}
+    assert: |
+      s1 = 1
+      a0 = -5
+      a2 = 7
+      a3 = 100
+      a4 = 354
