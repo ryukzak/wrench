@@ -93,20 +93,22 @@ loop_start:       ; This defines a label called "loop_start"
 
 The data section is where you define variables, constants, and other data used by your program. It starts with the `.data` directive.
 
-Each data line consists of a label, a directive, and one or more values:
+Each data line consists of a label, a directive, and one or more operands.
 
 ```assembly
-label:    directive    value(s)
+label:    directive    operand(s)
 ```
 
 - **label**: An identifier followed by a colon `:` that marks the memory location. A data line without a label is a translation error.
 - **directive**: Specifies the type and size of data being defined
-- **value(s)**: The actual data to be stored (multiple values can be separated by commas)
+- **operand(s)**: Values or buffer parameters, separated by commas
 
-There are two data directives:
+Wrench supports three data directives.
 
 - `.word` - Define word-sized data (typically 32 bits)
 - `.byte` - Define byte-sized data (8 bits)
+- `.space size[, fill]` - Allocate `size` bytes and set each to `fill` (default `0`), as in [GNU as](https://sourceware.org/binutils/docs/as/Space.html).
+    Both operands are integer literals. The size must be non-negative and the fill must fit a byte (`-128..255`).
 
 Examples:
 
@@ -118,6 +120,8 @@ large_number:   .word 0xFFFFFFFF  ; Hexadecimal value
 neg_one:        .word -1       ; Negative value
 c_string:       .byte 'Hello, World!\0'  ; C-style string with null terminator
 pascal_string:  .byte 13, 'Hello, World!'  ; Pascal-style string with length prefix
+buffer:         .space 64      ; 64 zero bytes
+padding:        .space 8, 0xFF ; Eight bytes set to 0xFF
 ```
 
 A numeric value, in data and in instructions alike, is decimal or hexadecimal with an `0x` prefix,
@@ -143,11 +147,6 @@ literal 300 doesn't fit a byte, expected -128..255
 
 The same check covers every literal, not just data: an immediate or offset wider than the machine
 word is rejected where it is written, before the instruction's own field is considered.
-
-<!-- TODO: Add space directive support
-- `.space` - Reserve a block of memory with specified size
-buffer:         .space 64      ; Reserve 64 bytes of space
--->
 
 ### Text Section
 

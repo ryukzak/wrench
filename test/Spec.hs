@@ -114,6 +114,7 @@ tests =
                         assertBool ("no source position in: " <> toString err) $ "data.s:2:14" `isInfixOf` err
                         assertBool ("no byte range in: " <> toString err) $ "expected -128..255" `isInfixOf` err
             ]
+        , spaceTests
         , Wrench.Isa.Test.tests
         , testGroup "Report" [Wrench.Report.Test.tests]
         , Wrench.Highlight.Test.tests
@@ -361,6 +362,51 @@ tests =
                 ]
             ]
         ]
+
+spaceTests :: TestTree
+spaceTests =
+    testGroup
+        ".space"
+        [ testCase "fills exactly the requested bytes and advances labels across sections" $ do
+            let src =
+                    toString $
+                        unlines
+                            [ ".org 2"
+                            , "zeros: .space 2 ; default fill"
+                            , "empty: .space 0"
+                            , "buffer: .space 0x3, 0xFF"
+                            , "last: .space 1, -128"
+                            , ".data"
+                            , "ptr: .word buffer, ptr"
+                            ]
+            case translateData src of
+                Left err -> assertFailure (toString err)
+                Right TranslatorResult{dump, dumpStats} -> do
+                    traverse (fmap snd . readByte dump) [0 .. 7] @?= Right [42, 42, 0, 0, 255, 255, 255, 128]
+                    traverse (fmap snd . readWord dump) [8, 12] @?= Right [4, 8]
+                    dsDataSectionsBytes dumpStats @?= 14
+        , testCase "reports the size at its source position" $
+            for_ ["-1", "0x80000000"] $ \n ->
+                rejected ("buf: .space " <> n) ["data.s:2:13", "expected 0..2147483647"]
+        , testCase "reports the fill at its source position" $
+            for_ ["-129", "256"] $ \n ->
+                rejected ("buf: .space 4, " <> n) ["data.s:2:16", "expected -128..255"]
+        , testCase "requires a size and exactly one fill after a comma" $ do
+            rejected "buf: .space " ["data.s:2:13"]
+            rejected "buf: .space 4," ["data.s:2:15"]
+            rejected "buf: .space 4, 0, 0" ["data.s:2:17"]
+        , testCase "rejects a buffer one byte past the end of memory" $
+            rejected ".org 4\nbuf: .space 13" ["it needs 17 bytes", "memory_size is 16 bytes"]
+        , testCase "rejects a buffer starting before memory" $
+            rejected ".org -4\nbuf: .space 13" ["negative address: -4"]
+        , testCase "rejects a buffer overlapping the next section" $
+            rejected "buf: .space 8\n.data\n.org 7\nx: .byte 1" ["sections overlap"]
+        ]
+    where
+        translateData src = translate @RiscIv.RiscIvIsa @Int32 [] 16 (repeat 42) "data.s" (".data\n" <> src <> "\n")
+        rejected src expected = case translateData src of
+            Right _ -> assertFailure $ "unexpectedly accepted " <> src
+            Left err -> for_ expected $ \msg -> assertBool (toString err) (msg `isInfixOf` err)
 
 isaPath :: (IsString a) => Isa -> a
 isaPath isa = case isa of
