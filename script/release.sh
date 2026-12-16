@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+CURRENT_VERSION=$(grep '^version:' package.yaml | sed -E 's/version: //')
+
 if [ "$#" -ne 1 ]; then
-    CURRENT_VERSION=$(grep '^version:' package.yaml | sed -E 's/version: //')
-    echo "Usage: $0 <new-version>" >&2
-    echo "Example: $0 0.0.4.2" >&2
+    echo "Usage: $0 <major|minor|patch|new-version>" >&2
+    echo "Example: $0 patch (0.0.4.1 -> 0.0.4.2), minor (-> 0.0.5.0), major (-> 0.1.0.0)" >&2
     echo "Current version: $CURRENT_VERSION" >&2
     exit 1
 fi
 
-NEW_VERSION="$1"
+IFS=. read -r V1 V2 V3 V4 <<< "$CURRENT_VERSION"
+case "$1" in
+    major) NEW_VERSION="$V1.$((V2 + 1)).0.0" ;;
+    minor) NEW_VERSION="$V1.$V2.$((V3 + 1)).0" ;;
+    patch) NEW_VERSION="$V1.$V2.$V3.$((V4 + 1))" ;;
+    *) NEW_VERSION="$1" ;;
+esac
 
 if ! [[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
     echo "Error: Invalid version format '$NEW_VERSION'. Expected: X.Y.Z or X.Y.Z.W" >&2
@@ -68,7 +75,6 @@ fi
 
 BASE_COMMIT=$(git rev-parse HEAD)
 
-CURRENT_VERSION=$(grep '^version:' package.yaml | sed -E 's/version: //')
 echo "Bumping version: $CURRENT_VERSION -> $NEW_VERSION"
 sed -i.bak -E "s/^version: .*/version: $NEW_VERSION/" package.yaml
 rm -f package.yaml.bak
