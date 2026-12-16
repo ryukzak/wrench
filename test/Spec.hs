@@ -372,19 +372,28 @@ spaceTests =
                     toString $
                         unlines
                             [ ".org 2"
-                            , "zeros: .space 2 ; default fill"
+                            , "scratch: .space 2 ; leave memory untouched"
                             , "empty: .space 0"
-                            , "buffer: .space 0x3, 0xFF"
+                            , "buffer: .space 0x2, 0xFF"
                             , "last: .space 1, -128"
+                            , "zero: .space 1, 0"
                             , ".data"
                             , "ptr: .word buffer, ptr"
                             ]
             case translateData src of
                 Left err -> assertFailure (toString err)
                 Right TranslatorResult{dump, dumpStats} -> do
-                    traverse (fmap snd . readByte dump) [0 .. 7] @?= Right [42, 42, 0, 0, 255, 255, 255, 128]
+                    traverse (fmap snd . readByte dump) [0 .. 7] @?= Right [0, 1, 2, 3, 255, 255, 128, 0]
                     traverse (fmap snd . readWord dump) [8, 12] @?= Right [4, 8]
                     dsDataSectionsBytes dumpStats @?= 14
+        , testCase "accepts a character or an escape as the fill byte" $
+            case translateData "pad: .space 2, '_'\nlines: .space 3, '\\n'" of
+                Left err -> assertFailure (toString err)
+                Right TranslatorResult{dump} ->
+                    traverse (fmap snd . readByte dump) [0 .. 4] @?= Right [95, 95, 10, 10, 10]
+        , testCase "rejects a string or a character wider than a byte" $ do
+            rejected "buf: .space 4, 'ab'" ["data.s:2:18"]
+            rejected "buf: .space 4, '\\x100'" ["character doesn't fit a byte"]
         , testCase "reports the size at its source position" $
             for_ ["-1", "0x80000000"] $ \n ->
                 rejected ("buf: .space " <> n) ["data.s:2:13", "expected 0..2147483647"]
@@ -403,7 +412,7 @@ spaceTests =
             rejected "buf: .space 8\n.data\n.org 7\nx: .byte 1" ["sections overlap"]
         ]
     where
-        translateData src = translate @RiscIv.RiscIvIsa @Int32 [] 16 (repeat 42) "data.s" (".data\n" <> src <> "\n")
+        translateData src = translate @RiscIv.RiscIvIsa @Int32 [] 16 [0 .. 15] "data.s" (".data\n" <> src <> "\n")
         rejected src expected = case translateData src of
             Right _ -> assertFailure $ "unexpectedly accepted " <> src
             Left err -> for_ expected $ \msg -> assertBool (toString err) (msg `isInfixOf` err)

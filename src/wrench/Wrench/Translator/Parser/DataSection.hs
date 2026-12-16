@@ -6,7 +6,7 @@ module Wrench.Translator.Parser.DataSection (
 
 import Data.List (singleton)
 import Relude
-import Text.Megaparsec (choice, getSourcePos, manyTill, option, sepBy, try)
+import Text.Megaparsec (between, choice, getSourcePos, manyTill, sepBy, try)
 import Text.Megaparsec.Char (char, hspace1, string)
 import Text.Megaparsec.Char.Lexer (charLiteral)
 import Wrench.Translator.Parser.Misc
@@ -38,7 +38,10 @@ dataValue cstart =
     choice
         [ directive ".byte" $ DByte <$> items byteItem
         , directive ".word" $ DWord <$> items wordItem
-        , directive ".space" $ DSpace <$> sizeLiteral @w <*> option 0 (try comma *> byteLiteral)
+        , directive ".space" $ do
+            size <- sizeLiteral @w
+            fill <- optional (try comma *> (byteLiteral <|> byteChar))
+            return $ DSpace size fill
         ]
     where
         byteItem = stringArray <|> (singleton <$> byteLiteral)
@@ -47,6 +50,12 @@ dataValue cstart =
         items :: Parser [a] -> Parser [a]
         items item = concat <$> sepBy item (try comma)
         directive keyword value = string keyword *> hspace1 *> value <* eol' cstart
+
+byteChar :: Parser Word8
+byteChar = do
+    c <- between (char '\'') (char '\'') charLiteral
+    when (ord c > 255) $ fail "character doesn't fit a byte"
+    return $ fromIntegral (ord c)
 
 stringArray :: (Num a) => Parser [a]
 stringArray = do

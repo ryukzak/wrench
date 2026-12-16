@@ -167,7 +167,7 @@ instance (ByteSizeT w) => ByteSize (DataToken w l) where
 data DataValue w l
     = DByte [Word8]
     | DWord [WordOperand w l]
-    | DSpace Int Word8
+    | DSpace Int (Maybe Word8)
     deriving (Show)
 
 instance (ByteSizeT w) => ByteSize (DataValue w l) where
