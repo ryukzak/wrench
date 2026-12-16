@@ -88,6 +88,7 @@ derefSection f _offset Data{org, dataTokens} = Data org <$> traverse resolveToke
             value <- case dtValue of
                 DByte bs -> Right (DByte bs)
                 DWord ws -> DWord <$> traverse resolveOperand ws
+                DSpace size fill -> Right (DSpace size fill)
             pure (DataToken addr value)
         resolveOperand (Literal w) = Right (Literal w)
         resolveOperand (LabelAddress pos label) = Literal <$> resolveAddress pos label
@@ -166,8 +167,10 @@ instance (ByteSizeT w) => ByteSize (DataToken w l) where
 data DataValue w l
     = DByte [Word8]
     | DWord [WordOperand w l]
+    | DSpace Int (Maybe Word8)
     deriving (Show)
 
 instance (ByteSizeT w) => ByteSize (DataValue w l) where
     byteSize (DByte xs) = length xs
     byteSize (DWord xs) = byteSizeT @w * length xs
+    byteSize (DSpace size _) = size

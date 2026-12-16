@@ -103,10 +103,12 @@ label:    directive    value(s)
 - **directive**: Specifies the type and size of data being defined
 - **value(s)**: The actual data to be stored (multiple values can be separated by commas)
 
-There are two data directives:
+Wrench supports three data directives.
 
 - `.word` - Define word-sized data (typically 32 bits)
 - `.byte` - Define byte-sized data (8 bits)
+- `.space size[, fill]` - Reserve `size` bytes using the [GNU as syntax](https://sourceware.org/binutils/docs/as/Space.html).
+    Use a non-negative size and an optional fill byte (`-128..255` or a single character). Without a fill, the bytes retain their [initial values](#zero_memory_init).
 
 Examples:
 
@@ -118,6 +120,8 @@ large_number:   .word 0xFFFFFFFF  ; Hexadecimal value
 neg_one:        .word -1       ; Negative value
 c_string:       .byte 'Hello, World!\0'  ; C-style string with null terminator
 pascal_string:  .byte 13, 'Hello, World!'  ; Pascal-style string with length prefix
+buffer:         .space 64      ; Reserve 64 bytes
+padding:        .space 8, '_'  ; Eight underscores
 ```
 
 A numeric value, in data and in instructions alike, is decimal or hexadecimal with an `0x` prefix,
@@ -143,11 +147,6 @@ literal 300 doesn't fit a byte, expected -128..255
 
 The same check covers every literal, not just data: an immediate or offset wider than the machine
 word is rejected where it is written, before the instruction's own field is considered.
-
-<!-- TODO: Add space directive support
-- `.space` - Reserve a block of memory with specified size
-buffer:         .space 64      ; Reserve 64 bytes of space
--->
 
 ### Text Section
 

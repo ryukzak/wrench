@@ -6,7 +6,7 @@ module Wrench.Translator.Parser.DataSection (
 
 import Data.List (singleton)
 import Relude
-import Text.Megaparsec (choice, getSourcePos, manyTill, sepBy, try)
+import Text.Megaparsec (between, choice, getSourcePos, manyTill, sepBy, try)
 import Text.Megaparsec.Char (char, hspace1, string)
 import Text.Megaparsec.Char.Lexer (charLiteral)
 import Wrench.Translator.Parser.Misc
@@ -36,19 +36,26 @@ dataSectionItemM cstart = do
 dataValue :: forall w. (IsWord w) => String -> Parser (DataValue w Text)
 dataValue cstart =
     choice
-        [ DByte <$> directive ".byte" (stringArray <|> (singleton <$> byteLiteral))
-        , DWord <$> directive ".word" wordItem
+        [ directive ".byte" $ DByte <$> items byteItem
+        , directive ".word" $ DWord <$> items wordItem
+        , directive ".space" $ do
+            size <- sizeLiteral @w
+            fill <- optional (try comma *> (byteLiteral <|> byteChar))
+            return $ DSpace size fill
         ]
     where
+        byteItem = stringArray <|> (singleton <$> byteLiteral)
         wordItem = (map Literal <$> stringArray) <|> (singleton <$> operand)
         operand = (Literal <$> wordLiteral) <|> (LabelAddress <$> getSourcePos <*> labelRef)
-        directive :: String -> Parser [a] -> Parser [a]
-        directive keyword item = do
-            void $ string keyword
-            hspace1
-            values <- concat <$> sepBy item (try comma)
-            eol' cstart
-            return values
+        items :: Parser [a] -> Parser [a]
+        items item = concat <$> sepBy item (try comma)
+        directive keyword value = string keyword *> hspace1 *> value <* eol' cstart
+
+byteChar :: Parser Word8
+byteChar = do
+    c <- between (char '\'') (char '\'') charLiteral
+    when (ord c > 255) $ fail "character doesn't fit a byte"
+    return $ fromIntegral (ord c)
 
 stringArray :: (Num a) => Parser [a]
 stringArray = do
