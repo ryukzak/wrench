@@ -7,7 +7,7 @@ module Wrench.Config (
     withExecutionStats,
 ) where
 
-import Data.Aeson (FromJSON (..), Value (..), genericParseJSON, rejectUnknownFields)
+import Data.Aeson (FromJSON (..), Object, Value (..), genericParseJSON, rejectUnknownFields)
 import Data.Aeson.Casing (aesonDrop, snakeCase)
 import Data.Default
 import Data.Yaml (ParseException, decodeEither', decodeFileEither, prettyPrintParseException)
@@ -87,6 +87,7 @@ data Config = Config
     , cSeed :: Maybe Int
     -- ^ Optional seed for random number generation.
     , cZeroMemoryInit :: Maybe Bool
+    , cIsaOptions :: Maybe Object
     }
     deriving (Generic, Show)
 
@@ -109,6 +110,7 @@ instance Default Config where
                     ]
             , cSeed = Nothing
             , cZeroMemoryInit = Just False
+            , cIsaOptions = Nothing
             }
 
 instance Semigroup Config where
@@ -122,6 +124,7 @@ instance Semigroup Config where
             , cReports = cReports a <|> cReports b
             , cSeed = cSeed a <|> cSeed b
             , cZeroMemoryInit = cZeroMemoryInit a <|> cZeroMemoryInit b
+            , cIsaOptions = cIsaOptions a <|> cIsaOptions b
             }
 
 instance FromJSON Config where

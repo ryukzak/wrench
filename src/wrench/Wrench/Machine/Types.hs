@@ -45,6 +45,7 @@ module Wrench.Machine.Types (
     halted,
 ) where
 
+import Data.Aeson (Object)
 import Data.Bits
 import Data.Default (Default, def)
 import Data.IntMap.Strict qualified as IM
@@ -150,6 +151,9 @@ type family MemOf st
 
 class InitState st where
     initState :: Int -> MemOf st -> StdGen -> st
+
+    configureIsa :: Object -> st -> Either Text st
+    configureIsa _ _ = Left "This ISA does not support isa_options"
 
 class Inspectable st where
     type WordOf st

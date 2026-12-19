@@ -222,7 +222,7 @@ wrench ::
     -> Config
     -> String
     -> Either Text (Result (IntMap (Cell isa2 w)) w)
-wrench preprocessors Options{input = fn, verbose, limits = Limits{lStateLog}} Config{cMemorySize, cLimit, cMemoryMappedIoFlat, cReports, cSeed, cZeroMemoryInit} src = do
+wrench preprocessors Options{input = fn, verbose, limits = Limits{lStateLog}} Config{cMemorySize, cLimit, cMemoryMappedIoFlat, cReports, cSeed, cZeroMemoryInit, cIsaOptions} src = do
     let (memoryGen, isaGen) = Random.split (Random.mkStdGen $ fromMaybe 0 cSeed)
         memoryFillBytes =
             if fromMaybe False cZeroMemoryInit
@@ -237,7 +237,8 @@ wrench preprocessors Options{input = fn, verbose, limits = Limits{lStateLog}} Co
     pc <- maybeToRight "_start label should be defined." (labels !? "_start")
     let mIoStreams = bimap (map int2mword) (map int2mword) <$> fromMaybe mempty cMemoryMappedIoFlat
         ioDump = mkIoMem mIoStreams dump
-        st :: st = initState (fromEnum pc) ioDump isaGen
+        initial :: st = initState (fromEnum pc) ioDump isaGen
+    st <- maybe (Right initial) (`configureIsa` initial) cIsaOptions
 
     (traceLog, finalState) <- powerOn cLimit lStateLog labels st
 

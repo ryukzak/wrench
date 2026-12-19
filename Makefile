@@ -91,6 +91,7 @@ test-examples: build
 	stack exec wrench -- --isa vliw-iv    example/vliw-iv/hello.s           -c example/vliw-iv/hello.yaml
 	stack exec wrench -- --isa vliw-iv    example/vliw-iv/factorial.s       -c example/vliw-iv/factorial-5.yaml
 	stack exec wrench -- --isa vliw-iv    example/vliw-iv/test-parallel.s   -c example/vliw-iv/test-parallel.yaml
+	stack exec wrench -- --isa vliw-iv    example/vliw-iv/pipeline.s        -c example/vliw-iv/pipeline.yaml
 
 	stack exec wrench -- --isa wasm32     example/wasm32/hello.s            -c example/wasm32/hello.yaml
 	stack exec wrench -- --isa wasm32     example/wasm32/factorial.s        -c example/wasm32/factorial-5.yaml

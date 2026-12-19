@@ -15,4 +15,5 @@ Config
         ]
     , cSeed = Nothing
     , cZeroMemoryInit = Just False
+    , cIsaOptions = Nothing
     }
