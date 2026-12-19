@@ -1,0 +1,4 @@
+{
+  "title": "Overlapping divisions",
+  "description": "Three divisions start one cycle apart and finish eight cycles after issue. Change div_ii to 2 or remove one empty bundle to expose different scheduling errors."
+}

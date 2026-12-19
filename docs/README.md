@@ -21,6 +21,7 @@ Wrench is an educational project designed to explore different types of processo
             - [`limit`](#limit)
             - [`memory_size`](#memory_size)
             - [`seed`](#seed)
+            - [`isa_options`](#isa_options)
             - [`zero_memory_init`](#zero_memory_init)
             - [`memory_mapped_io`](#memory_mapped_io)
             - [`reports`](#reports)
@@ -279,6 +280,12 @@ Without a configuration file, `wrench` uses `limit: 1000` and `memory_size: 512`
   ```yaml
   seed: 1337
   ```
+
+#### `isa_options`
+
+Optional settings for the selected ISA. [VLIW-IV](vliw-iv.md#multi-cycle-alu-operations)
+accepts per-instruction ALU latencies and a division initiation interval.
+Omit this section for single-cycle execution or when using another ISA.
 
 #### `zero_memory_init`
 

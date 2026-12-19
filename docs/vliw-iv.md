@@ -13,7 +13,7 @@ The VLIW architecture is a 32-bit VLIW (Very Long Instruction Word) architecture
 - Memory-mapped I/O
 - Support for function calls and returns through jump-and-link instructions
 - Arithmetic, logical, and control flow operations executed in parallel where possible
-- Static scheduling: The compiler/assembler bundles independent operations; hardware executes them in lockstep
+- Static scheduling with one bundle issued per cycle and configurable ALU latencies
 
 This architecture emphasizes instruction-level parallelism (ILP) through wide instructions, making it ideal for educational exploration of VLIW concepts like compiler scheduling, slot utilization, and parallelism trade-offs, while maintaining RISC-like simplicity in individual operations.
 
@@ -108,7 +108,7 @@ Each instruction is a bundle with 4 slots: Slot 0 (ALU1), Slot 1 (ALU2), Slot 2 
 
 An unused slot can be written either as an explicit `nop` or simply left blank (just whitespace between the surrounding `/` separators) — the two forms are equivalent, and the blank form is preferred for keeping bundles terse.
 
-ALU1, ALU2 and Memory run one by one in a random order drawn from the [`seed`](README.md#seed), each seeing the writes of the slots before it. So if two of them use the same register and one writes it, the result is undefined. The control slot runs last.
+By default, ALU1, ALU2 and Memory run one by one in a random order drawn from the [`seed`](README.md#seed), each seeing the writes of the slots before it. So if two of them use the same register and one writes it, the result is undefined. The control slot runs last.
 
 ```assembly
 ; undefined: t3 gets t1 before or after the second slot changes it
@@ -122,6 +122,76 @@ add rd1, rs1, rs2 / addi rd2, rs1, k / lw rd3, offset(rs1) / beq rs1, rs2, k
 ; left blank instead of writing `nop / nop / nop`
 addi rd, rs1, k / / /
 ```
+
+#### Multi-cycle ALU operations
+
+Each cycle issues one bundle. Number cycles from zero, as in `{sim:instruction-count}`.
+Each ALU has its own execution unit. By default all operations take one cycle.
+Set the latency of individual ALU instructions in the simulation YAML.
+
+```yaml
+isa_options:
+  latency:
+    add: 1
+    mul: 2
+    div: 8
+  div_ii: 1
+```
+
+An operation issued in cycle `c` with latency `L` captures its operands on issue.
+Its result is available at the start of cycle `c + L`. During the intervening
+cycles the previous value still appears in register views. The other ALU,
+memory and control slots can keep working.
+
+```assembly
+addi t0, zero, 3 / addi t1, zero, 4 / /  ; cycle 0
+add t2, t0, t1   / mul t3, t0, t1   / /  ; cycle 1
+addi t2, t2, 1   /                  / /  ; cycle 2, ALU2 is busy
+add t4, t2, t3   /                  / /  ; cycle 3, t3 is ready
+```
+
+- A busy slot must be empty or `nop`, except for pipelined `div` below.
+- All slots must keep off a pending destination, both for reads and for writes.
+  This includes memory addresses, stored values, branch operands and link registers.
+  The producer may reuse its own input as the destination. Other slots in the
+  issuing bundle cannot access that delayed destination, regardless of `seed`.
+- Writing `zero` occupies the ALU for the usual duration. The register always reads zero.
+- `halt` finishes its own cycle. A result due at that boundary is visible in the
+  final state. A later completion makes the halt a scheduling error.
+
+A scheduling error rejects the entire bundle before it has any side effects.
+Wrench reports the cycle, PC and conflict. The programmer must schedule independent
+work or insert empty bundles explicitly. The simulator never inserts stalls.
+Slot utilization counts issued operations, including a long operation just once.
+
+#### Pipelined division
+
+`div_ii` sets the initiation interval (II) between divisions on the **same** ALU.
+It defaults to the `div` latency, so the unit normally stays busy until completion.
+An II of 1 allows a fresh division every cycle. Only `div` can overlap with another
+`div` on that unit. An unrelated operation, including `rem`, has to wait until
+the last division completes. The other ALU has its own divider.
+
+All timing values are positive integers. Omitted latencies are 1. The `latency`
+keys are the ALU mnemonics below, excluding `nop`. For example, `mulh` and `rem`
+have their own entries. Memory and control operations always take one cycle.
+
+Run the [example](../example/vliw-iv/pipeline.s) with its [configuration](../example/vliw-iv/pipeline.yaml).
+
+```sh
+wrench --isa vliw-iv example/vliw-iv/pipeline.s -c example/vliw-iv/pipeline.yaml
+```
+
+| Division  | Issue | First use | Result |
+| --------- | ----: | --------: | -----: |
+| `24 / 2`  |     2 |        10 |     12 |
+| `24 / 3`  |     3 |        11 |      8 |
+| `24 / 4`  |     4 |        12 |      6 |
+
+In the report, `{vliw:pending}` lists each destination and its first usable cycle.
+At cycle 5 it shows `a0@10, a1@11, a2@12`. Try changing `div_ii` to 2. The second
+division now conflicts with the first. Restore `div_ii: 1` and remove one empty
+bundle instead. Now `mv` reads `a0` one cycle early.
 
 ### Slot 0 and Slot 1: ALU Operations (Identical)
 

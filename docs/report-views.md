@@ -125,6 +125,7 @@ Every expression a report `view` can use inside `{...}`. `[...]` is optional, `a
 
 | View                     | Description                                                                              |
 | ------------------------ | ---------------------------------------------------------------------------------------- |
+| `{vliw:pending}`         | Outstanding register writes in completion order, each as `register@cycle`.               |
 | `{zero[:dec\|hex]}`      | Register `zero`.                                                                         |
 | `{ra[:dec\|hex]}`        | Register `ra`.                                                                           |
 | `{sp[:dec\|hex]}`        | Register `sp`.                                                                           |
