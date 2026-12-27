@@ -1,4 +1,5 @@
 {-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE TemplateHaskell #-}
 {-# OPTIONS_GHC -Wno-missing-signatures #-}
 {-# OPTIONS_GHC -Wno-name-shadowing #-}
 {-# OPTIONS_GHC -Wno-partial-fields #-}
@@ -36,6 +37,7 @@ import Wrench.Machine.Types (
 import Wrench.Machine.Word (fitSigned, i10, i15, i17, i20, lShiftR, u20)
 import Wrench.Report
 import Wrench.Report.View (Stat (..), withRenames)
+import Wrench.Translator.Parser.Checked (checkedPrefixTable)
 import Wrench.Translator.Parser.Misc (comma, eol', reference, referenceWithDirective, wordLiteral)
 import Wrench.Translator.Parser.Types
 import Wrench.Translator.Types
@@ -248,39 +250,41 @@ renderBundlesByLoad (VliwLoadAcc m) =
 -- | Assembly names of the registers, in parser order (@s10@ before @s1@).
 registerNames :: [(Text, Register)]
 registerNames =
-    [ ("zero", Zero)
-    , ("a0", A0)
-    , ("a1", A1)
-    , ("a2", A2)
-    , ("a3", A3)
-    , ("a4", A4)
-    , ("a5", A5)
-    , ("a6", A6)
-    , ("a7", A7)
-    , ("s2", S2)
-    , ("s3", S3)
-    , ("ra", Ra)
-    , ("s4", S4)
-    , ("s5", S5)
-    , ("s6", S6)
-    , ("s7", S7)
-    , ("s8", S8)
-    , ("s9", S9)
-    , ("s10", S10)
-    , ("s11", S11)
-    , ("t3", T3)
-    , ("t4", T4)
-    , ("sp", Sp)
-    , ("t5", T5)
-    , ("t6", T6)
-    , ("gp", Gp)
-    , ("tp", Tp)
-    , ("t0", T0)
-    , ("t1", T1)
-    , ("t2", T2)
-    , ("s0fp", S0Fp)
-    , ("s1", S1)
-    ]
+    $( checkedPrefixTable
+        [ ("zero", [|Zero|])
+        , ("a0", [|A0|])
+        , ("a1", [|A1|])
+        , ("a2", [|A2|])
+        , ("a3", [|A3|])
+        , ("a4", [|A4|])
+        , ("a5", [|A5|])
+        , ("a6", [|A6|])
+        , ("a7", [|A7|])
+        , ("s2", [|S2|])
+        , ("s3", [|S3|])
+        , ("ra", [|Ra|])
+        , ("s4", [|S4|])
+        , ("s5", [|S5|])
+        , ("s6", [|S6|])
+        , ("s7", [|S7|])
+        , ("s8", [|S8|])
+        , ("s9", [|S9|])
+        , ("s10", [|S10|])
+        , ("s11", [|S11|])
+        , ("t3", [|T3|])
+        , ("t4", [|T4|])
+        , ("sp", [|Sp|])
+        , ("t5", [|T5|])
+        , ("t6", [|T6|])
+        , ("gp", [|Gp|])
+        , ("tp", [|Tp|])
+        , ("t0", [|T0|])
+        , ("t1", [|T1|])
+        , ("t2", [|T2|])
+        , ("s0fp", [|S0Fp|])
+        , ("s1", [|S1|])
+        ]
+     )
 
 register :: Parser Register
 register = choice [string (toString name) >> return r | (name, r) <- registerNames]

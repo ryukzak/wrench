@@ -1,4 +1,5 @@
 {-# LANGUAGE DeriveGeneric #-}
+{-# LANGUAGE TemplateHaskell #-}
 {-# OPTIONS_GHC -Wno-missing-signatures #-}
 {-# OPTIONS_GHC -Wno-name-shadowing #-}
 {-# OPTIONS_GHC -Wno-partial-fields #-}
@@ -33,6 +34,7 @@ import Wrench.Machine.Types (
 import Wrench.Machine.Word (fitSigned, i12, i13, i21, lShiftR, u20, u5)
 import Wrench.Report
 import Wrench.Report.View (withRenames)
+import Wrench.Translator.Parser.Checked (checkedPrefixTable, checkedUniqueDispatch)
 import Wrench.Translator.Parser.Misc (comma, constantRef, eol', reference, referenceWithDirective, wordLiteral)
 import Wrench.Translator.Parser.Types
 import Wrench.Translator.Types
@@ -199,40 +201,42 @@ data RiscIvIsa w l
 -- | Assembly names of the registers, in parser order (@s10@ before @s1@).
 registerNames :: [(Text, Register)]
 registerNames =
-    [ ("zero", Zero)
-    , ("ra", Ra)
-    , ("sp", Sp)
-    , ("gp", Gp)
-    , ("tp", Tp)
-    , ("t0", T0)
-    , ("t1", T1)
-    , ("t2", T2)
-    , ("s0", S0Fp)
-    , ("fp", S0Fp)
-    , ("s10", S10)
-    , ("s11", S11)
-    , ("s1", S1)
-    , ("a0", A0)
-    , ("a1", A1)
-    , ("a2", A2)
-    , ("a3", A3)
-    , ("a4", A4)
-    , ("a5", A5)
-    , ("a6", A6)
-    , ("a7", A7)
-    , ("s2", S2)
-    , ("s3", S3)
-    , ("s4", S4)
-    , ("s5", S5)
-    , ("s6", S6)
-    , ("s7", S7)
-    , ("s8", S8)
-    , ("s9", S9)
-    , ("t3", T3)
-    , ("t4", T4)
-    , ("t5", T5)
-    , ("t6", T6)
-    ]
+    $( checkedPrefixTable
+        [ ("zero", [|Zero|])
+        , ("ra", [|Ra|])
+        , ("sp", [|Sp|])
+        , ("gp", [|Gp|])
+        , ("tp", [|Tp|])
+        , ("t0", [|T0|])
+        , ("t1", [|T1|])
+        , ("t2", [|T2|])
+        , ("s0", [|S0Fp|])
+        , ("fp", [|S0Fp|])
+        , ("s10", [|S10|])
+        , ("s11", [|S11|])
+        , ("s1", [|S1|])
+        , ("a0", [|A0|])
+        , ("a1", [|A1|])
+        , ("a2", [|A2|])
+        , ("a3", [|A3|])
+        , ("a4", [|A4|])
+        , ("a5", [|A5|])
+        , ("a6", [|A6|])
+        , ("a7", [|A7|])
+        , ("s2", [|S2|])
+        , ("s3", [|S3|])
+        , ("s4", [|S4|])
+        , ("s5", [|S5|])
+        , ("s6", [|S6|])
+        , ("s7", [|S7|])
+        , ("s8", [|S8|])
+        , ("s9", [|S9|])
+        , ("t3", [|T3|])
+        , ("t4", [|T4|])
+        , ("t5", [|T5|])
+        , ("t6", [|T6|])
+        ]
+     )
 
 register :: Parser Register
 register = choice [string (toString name) >> return r | (name, r) <- registerNames]
@@ -284,46 +288,47 @@ instance (IsWord w) => MnemonicParser (RiscIvIsa w (Ref w)) where
         hspace *> cmd <* eol' (commentStart @(RiscIvIsa _ _))
         where
             cmd =
-                choice
-                    [ cmd3args "addi" Addi register register referenceWithDirective
-                    , cmd3args "slti" Slti register register referenceWithDirective
-                    , cmd3args "add" Add register register register
-                    , cmd3args "sub" Sub register register register
-                    , cmd3args "mul" Mul register register register
-                    , cmd3args "mulh" Mulh register register register
-                    , cmd3args "div" Div register register register
-                    , cmd3args "rem" Rem register register register
-                    , cmd3args "slli" Slli register register constantRef
-                    , cmd3args "sll" Sll register register register
-                    , cmd3args "srli" Srli register register constantRef
-                    , cmd3args "srl" Srl register register register
-                    , cmd3args "srai" Srai register register constantRef
-                    , cmd3args "sra" Sra register register register
-                    , cmd3args "andi" Andi register register referenceWithDirective
-                    , cmd3args "and" And register register register
-                    , cmd3args "ori" Ori register register referenceWithDirective
-                    , cmd3args "or" Or register register register
-                    , cmd3args "xori" Xori register register referenceWithDirective
-                    , cmd3args "xor" Xor register register register
-                    , cmd2args "mv" Mv register register
-                    , cmd2args "sw" Sw register memRef
-                    , cmd2args "sb" Sb register memRef
-                    , cmd2args "lui" Lui register referenceWithDirective
-                    , cmd2args "lw" Lw register memRef
-                    , cmd2args "lb" Lb register memRef
-                    , cmd1args "j" J reference
-                    , cmd2args "jal" Jal register reference
-                    , cmd3args "jalr" Jalr register register referenceWithDirective
-                    , cmd2args "beqz" Beqz register reference
-                    , cmd2args "bnez" Bnez register reference
-                    , cmd3args "blt" Blt register register reference
-                    , cmd3args "bge" Bge register register reference
-                    , cmd3args "bltu" Bltu register register reference
-                    , cmd3args "bgeu" Bgeu register register reference
-                    , cmd3args "beq" Beq register register reference
-                    , cmd3args "bne" Bne register register reference
-                    , string "halt" >> return Halt
+                $( checkedUniqueDispatch
+                    [ ("addi", [|\m -> cmd3args m Addi register register referenceWithDirective|])
+                    , ("slti", [|\m -> cmd3args m Slti register register referenceWithDirective|])
+                    , ("add", [|\m -> cmd3args m Add register register register|])
+                    , ("sub", [|\m -> cmd3args m Sub register register register|])
+                    , ("mul", [|\m -> cmd3args m Mul register register register|])
+                    , ("mulh", [|\m -> cmd3args m Mulh register register register|])
+                    , ("div", [|\m -> cmd3args m Div register register register|])
+                    , ("rem", [|\m -> cmd3args m Rem register register register|])
+                    , ("slli", [|\m -> cmd3args m Slli register register constantRef|])
+                    , ("sll", [|\m -> cmd3args m Sll register register register|])
+                    , ("srli", [|\m -> cmd3args m Srli register register constantRef|])
+                    , ("srl", [|\m -> cmd3args m Srl register register register|])
+                    , ("srai", [|\m -> cmd3args m Srai register register constantRef|])
+                    , ("sra", [|\m -> cmd3args m Sra register register register|])
+                    , ("andi", [|\m -> cmd3args m Andi register register referenceWithDirective|])
+                    , ("and", [|\m -> cmd3args m And register register register|])
+                    , ("ori", [|\m -> cmd3args m Ori register register referenceWithDirective|])
+                    , ("or", [|\m -> cmd3args m Or register register register|])
+                    , ("xori", [|\m -> cmd3args m Xori register register referenceWithDirective|])
+                    , ("xor", [|\m -> cmd3args m Xor register register register|])
+                    , ("mv", [|\m -> cmd2args m Mv register register|])
+                    , ("sw", [|\m -> cmd2args m Sw register memRef|])
+                    , ("sb", [|\m -> cmd2args m Sb register memRef|])
+                    , ("lui", [|\m -> cmd2args m Lui register referenceWithDirective|])
+                    , ("lw", [|\m -> cmd2args m Lw register memRef|])
+                    , ("lb", [|\m -> cmd2args m Lb register memRef|])
+                    , ("j", [|\m -> cmd1args m J reference|])
+                    , ("jal", [|\m -> cmd2args m Jal register reference|])
+                    , ("jalr", [|\m -> cmd3args m Jalr register register referenceWithDirective|])
+                    , ("beqz", [|\m -> cmd2args m Beqz register reference|])
+                    , ("bnez", [|\m -> cmd2args m Bnez register reference|])
+                    , ("blt", [|\m -> cmd3args m Blt register register reference|])
+                    , ("bge", [|\m -> cmd3args m Bge register register reference|])
+                    , ("bltu", [|\m -> cmd3args m Bltu register register reference|])
+                    , ("bgeu", [|\m -> cmd3args m Bgeu register register reference|])
+                    , ("beq", [|\m -> cmd3args m Beq register register reference|])
+                    , ("bne", [|\m -> cmd3args m Bne register register reference|])
+                    , ("halt", [|\m -> string m >> return Halt|])
                     ]
+                 )
 
 instance (IsWord w) => DerefMnemonic (RiscIvIsa w) w where
     derefMnemonic f offset i =

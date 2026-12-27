@@ -52,6 +52,7 @@ dependencies:
   - relude
   - split
   - string-interpolate
+  - template-haskell
   - th-env
   - yaml
 

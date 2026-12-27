@@ -38,6 +38,7 @@ import Wrench.Machine.Types
 import Wrench.Machine.Types.Test qualified
 import Wrench.Report.Test qualified
 import Wrench.Translator
+import Wrench.Translator.Parser.Checked.Test qualified
 import Wrench.Translator.Parser.Types
 import Wrench.Translator.Types
 import Wrench.Wrench
@@ -120,6 +121,7 @@ tests =
         , Wrench.Machine.Types.Test.tests
         , Wrench.Machine.Memory.Test.tests
         , Wrench.Machine.BitPack.Test.tests
+        , Wrench.Translator.Parser.Checked.Test.tests
         , testGroup
             "RiscIv IV 32"
             [ testGroup

@@ -1,5 +1,6 @@
 {-# LANGUAGE DeriveFunctor #-}
 {-# LANGUAGE QuasiQuotes #-}
+{-# LANGUAGE TemplateHaskell #-}
 
 {- |
 The instruction set itself: the 'Wasm32Isa' type, the assembly syntax that
@@ -13,10 +14,11 @@ module Wrench.Isa.Wasm32.Instruction (
 
 import Data.String.Interpolate (i)
 import Relude
-import Text.Megaparsec (choice, getSourcePos, lookAhead, try)
+import Text.Megaparsec (getSourcePos, lookAhead, try)
 import Text.Megaparsec.Char (digitChar, hspace, hspace1, string)
 import Wrench.Machine.Types
 import Wrench.Machine.Word (u8)
+import Wrench.Translator.Parser.Checked (checkedPrefixDispatch)
 import Wrench.Translator.Parser.Misc
 import Wrench.Translator.Parser.Types
 import Wrench.Translator.Types
@@ -276,58 +278,62 @@ instance (IsWord w) => MnemonicParser (Wasm32Isa w (Ref w)) where
         hspace *> cmd <* (hspace1 <|> eol' (commentStart @(Wasm32Isa _ _)))
         where
             cmd =
-                choice
-                    [ I32Const <$> cmd1 "i32.const" referenceWithDirective
-                    , cmd0 "i32.add" I32Add
-                    , cmd0 "i32.sub" I32Sub
-                    , cmd0 "i32.mul" I32Mul
-                    , cmd0 "i32.div_s" I32DivS
-                    , cmd0 "i32.rem_s" I32RemS
-                    , cmd0 "i32.and" I32And
-                    , cmd0 "i32.or" I32Or
-                    , cmd0 "i32.xor" I32Xor
-                    , cmd0 "i32.shl" I32Shl
-                    , cmd0 "i32.shr_s" I32ShrS
-                    , cmd0 "i32.shr_u" I32ShrU
-                    , cmd0 "i32.eqz" I32Eqz
-                    , cmd0 "i32.eq" I32Eq
-                    , cmd0 "i32.lt_s" I32LtS
-                    , cmd0 "i32.le_s" I32LeS
-                    , cmd0 "i32.gt_s" I32GtS
-                    , cmd0 "i32.ge_s" I32GeS
-                    , cmd0 "i32.lt_u" I32LtU
-                    , cmd0 "i32.le_u" I32LeU
-                    , cmd0 "i32.gt_u" I32GtU
-                    , cmd0 "i32.ge_u" I32GeU
-                    , memOp "i32.load8_u" I32Load8U
-                    , memOp "i32.load8_s" I32Load8S
-                    , memOp "i32.load" I32Load
-                    , memOp "i32.store8" I32Store8
-                    , memOp "i32.store" I32Store
-                    , cmd0 "if" If
-                    , cmd0 "else" Else
-                    , cmd0 "end" End
-                    , cmd0 "loop" Loop
-                    , cmd0 "block" Block
-                    , Br <$> cmd1 "br" constantRef
-                    , BrIf <$> cmd1 "br_if" constantRef
-                    , cmd0 "drop" Drop
-                    , cmd0 "select" Select
-                    , cmd0 "unreachable" Unreachable
-                    , LocalGet <$> cmd1 "local.get" constantRef
-                    , LocalSet <$> cmd1 "local.set" constantRef
-                    , LocalTee <$> cmd1 "local.tee" constantRef
-                    , LocalsReserve <$> cmd1 "locals.reserve" constantRef
-                    , do
-                        void $ cmd1 "call" (pure ())
-                        callParamCount <- constantRef
-                        comma
-                        callResultCount <- constantRef
-                        return Call{callParamCount, callResultCount}
-                    , cmd0 "return" Return
-                    , cmd0 "sp.init" SpInit
-                    , cmd0 "halt" Halt
+                $( checkedPrefixDispatch
+                    [ ("i32.const", [|\op -> I32Const <$> cmd1 op referenceWithDirective|])
+                    , ("i32.add", [|\op -> cmd0 op I32Add|])
+                    , ("i32.sub", [|\op -> cmd0 op I32Sub|])
+                    , ("i32.mul", [|\op -> cmd0 op I32Mul|])
+                    , ("i32.div_s", [|\op -> cmd0 op I32DivS|])
+                    , ("i32.rem_s", [|\op -> cmd0 op I32RemS|])
+                    , ("i32.and", [|\op -> cmd0 op I32And|])
+                    , ("i32.or", [|\op -> cmd0 op I32Or|])
+                    , ("i32.xor", [|\op -> cmd0 op I32Xor|])
+                    , ("i32.shl", [|\op -> cmd0 op I32Shl|])
+                    , ("i32.shr_s", [|\op -> cmd0 op I32ShrS|])
+                    , ("i32.shr_u", [|\op -> cmd0 op I32ShrU|])
+                    , ("i32.eqz", [|\op -> cmd0 op I32Eqz|])
+                    , ("i32.eq", [|\op -> cmd0 op I32Eq|])
+                    , ("i32.lt_s", [|\op -> cmd0 op I32LtS|])
+                    , ("i32.le_s", [|\op -> cmd0 op I32LeS|])
+                    , ("i32.gt_s", [|\op -> cmd0 op I32GtS|])
+                    , ("i32.ge_s", [|\op -> cmd0 op I32GeS|])
+                    , ("i32.lt_u", [|\op -> cmd0 op I32LtU|])
+                    , ("i32.le_u", [|\op -> cmd0 op I32LeU|])
+                    , ("i32.gt_u", [|\op -> cmd0 op I32GtU|])
+                    , ("i32.ge_u", [|\op -> cmd0 op I32GeU|])
+                    , ("i32.load8_u", [|\op -> memOp op I32Load8U|])
+                    , ("i32.load8_s", [|\op -> memOp op I32Load8S|])
+                    , ("i32.load", [|\op -> memOp op I32Load|])
+                    , ("i32.store8", [|\op -> memOp op I32Store8|])
+                    , ("i32.store", [|\op -> memOp op I32Store|])
+                    , ("if", [|\op -> cmd0 op If|])
+                    , ("else", [|\op -> cmd0 op Else|])
+                    , ("end", [|\op -> cmd0 op End|])
+                    , ("loop", [|\op -> cmd0 op Loop|])
+                    , ("block", [|\op -> cmd0 op Block|])
+                    , ("br_if", [|\op -> BrIf <$> cmd1 op constantRef|])
+                    , ("br", [|\op -> Br <$> cmd1 op constantRef|])
+                    , ("drop", [|\op -> cmd0 op Drop|])
+                    , ("select", [|\op -> cmd0 op Select|])
+                    , ("unreachable", [|\op -> cmd0 op Unreachable|])
+                    , ("local.get", [|\op -> LocalGet <$> cmd1 op constantRef|])
+                    , ("local.set", [|\op -> LocalSet <$> cmd1 op constantRef|])
+                    , ("local.tee", [|\op -> LocalTee <$> cmd1 op constantRef|])
+                    , ("locals.reserve", [|\op -> LocalsReserve <$> cmd1 op constantRef|])
+                    , ( "call"
+                      , [|\op -> do
+                            void $ cmd1 op (pure ())
+                            callParamCount <- constantRef
+                            comma
+                            callResultCount <- constantRef
+                            return Call{callParamCount, callResultCount}
+                        |]
+                      )
+                    , ("return", [|\op -> cmd0 op Return|])
+                    , ("sp.init", [|\op -> cmd0 op SpInit|])
+                    , ("halt", [|\op -> cmd0 op Halt|])
                     ]
+                 )
             cmd0 op constructor = string op >> return constructor
 
             cmd1 op arg = try (string op >> hspace1) >> arg
