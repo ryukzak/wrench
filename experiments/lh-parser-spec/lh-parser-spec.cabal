@@ -1,0 +1,19 @@
+cabal-version: 3.0
+name:          lh-parser-spec
+version:       0.1.0.0
+synopsis:      Refinement-type verification of parser alternative invariants via Liquid Haskell
+build-type:    Simple
+
+common defaults
+  default-language: Haskell2010
+  ghc-options:      -Wall -fplugin=LiquidHaskell
+
+library
+  import:          defaults
+  hs-source-dirs:  src
+  exposed-modules:
+    LH.ParserSpec
+    LH.ExamplesPositive
+  build-depends:
+    , base          >= 4.18 && < 5
+    , liquidhaskell >= 0.9.8.2 && < 0.9.9
