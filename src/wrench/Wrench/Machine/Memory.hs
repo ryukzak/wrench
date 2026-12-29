@@ -49,14 +49,17 @@ prepareDump ::
     -> [Section isa w w]
     -> Either Text (Mem isa w)
 prepareDump memorySize fillBytes sections = do
-    (_, sectionCells, _) <- foldlM place (0, [], emptyIntervals) sections
-    let maxAddress = maximum1 $ 0 :| keys sectionCells
+    (_, sectionCells, used) <- foldlM place (0, [], emptyIntervals) sections
+    let ranges = intervalsToList used
+        minAddress = minimum1 $ 0 :| map fst ranges
+        requiredBytes = maximum1 $ 0 :| [hi + 1 | (_, hi) <- ranges]
         placeholder = zip [0 .. memorySize - 1] (map Value fillBytes)
-    if maxAddress > memorySize
+    when (minAddress < 0) $ Left $ "section starts at a negative address: " <> show minAddress
+    if requiredBytes > memorySize
         then
             Left $
                 "program does not fit in memory: it needs "
-                    <> show maxAddress
+                    <> show requiredBytes
                     <> " bytes, but memory_size is "
                     <> show memorySize
                     <> " bytes. Increase memory_size in the configuration."
@@ -70,9 +73,9 @@ prepareDump memorySize fillBytes sections = do
         place (offset, dump, used) section =
             let start = fromMaybe offset (org section)
                 cells = case section of
-                    Code{codeTokens} -> codeCells codeTokens
+                    Code{codeTokens} -> map Just (codeCells codeTokens)
                     Data{dataTokens} -> dataCells dataTokens
-                len = length cells
+                len = byteSize section
                 newRange =
                     if len > 0
                         then recordRange start len emptyIntervals
@@ -89,7 +92,7 @@ prepareDump memorySize fillBytes sections = do
                                 <> renderIntervalsHex overlap
                                 <> "]"
                     else
-                        let (offset', dump') = addSection cells start dump
+                        let (offset', dump') = addSection cells start len dump
                          in Right (offset', dump', intervalsUnion newRange used)
 
         codeCells =
@@ -103,12 +106,10 @@ prepareDump memorySize fillBytes sections = do
         dataCells =
             concatMap
                 ( \case
-                    DataToken{dtValue} ->
-                        map
-                            Value
-                            $ case dtValue of
-                                DByte bs -> bs
-                                DWord ws -> concatMap (wordSplit . operandValue) ws
+                    DataToken{dtValue} -> case dtValue of
+                        DByte bs -> map (Just . Value) bs
+                        DWord ws -> map (Just . Value) $ concatMap (wordSplit . operandValue) ws
+                        DSpace len fill -> replicate len (Value <$> fill)
                 )
 
         operandValue (Literal w) = w
@@ -117,9 +118,9 @@ prepareDump memorySize fillBytes sections = do
         sectionKind Code{} = "text" :: Text
         sectionKind Data{} = "data"
 
-        addSection cells offset dump =
-            let dump' = zip [offset ..] cells
-             in (offset + length dump', dump' <> dump)
+        addSection cells offset len dump =
+            let dump' = [(addr, cell) | (addr, Just cell) <- zip [offset ..] cells]
+             in (offset + len, dump' <> dump)
 
 -- | Translation-time layout summary derived from the section list.
 computeDumpStats :: (ByteSize isa, ByteSizeT w) => [Section isa w l] -> DumpStats
