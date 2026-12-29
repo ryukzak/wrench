@@ -73,7 +73,7 @@ orgDirective :: String -> Parser Int
 orgDirective cstart = do
     void $ string ".org"
     hspace1
-    value <- intLiteral
+    value <- narrowed "an address" 0 (toInteger (maxBound :: Int))
     eol' cstart
     return value
 

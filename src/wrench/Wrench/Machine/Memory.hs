@@ -50,11 +50,8 @@ prepareDump ::
     -> Either Text (Mem isa w)
 prepareDump memorySize fillBytes sections = do
     (_, sectionCells, used) <- foldlM place (0, [], emptyIntervals) sections
-    let ranges = intervalsToList used
-        minAddress = minimum1 $ 0 :| map fst ranges
-        requiredBytes = maximum1 $ 0 :| [hi + 1 | (_, hi) <- ranges]
+    let requiredBytes = maximum1 $ 0 :| map ((+ 1) . snd) (intervalsToList used)
         placeholder = zip [0 .. memorySize - 1] (map Value fillBytes)
-    when (minAddress < 0) $ Left $ "section starts at a negative address: " <> show minAddress
     if requiredBytes > memorySize
         then
             Left $
@@ -73,8 +70,8 @@ prepareDump memorySize fillBytes sections = do
         place (offset, dump, used) section =
             let start = fromMaybe offset (org section)
                 cells = case section of
-                    Code{codeTokens} -> map Just (codeCells codeTokens)
-                    Data{dataTokens} -> dataCells dataTokens
+                    Code{codeTokens} -> zip [start ..] (codeCells codeTokens)
+                    Data{dataTokens} -> dataCells start dataTokens
                 len = byteSize section
                 newRange =
                     if len > 0
@@ -91,9 +88,7 @@ prepareDump memorySize fillBytes sections = do
                                 <> "] overlaps bytes already placed at mem["
                                 <> renderIntervalsHex overlap
                                 <> "]"
-                    else
-                        let (offset', dump') = addSection cells start len dump
-                         in Right (offset', dump', intervalsUnion newRange used)
+                    else Right (start + len, cells <> dump, intervalsUnion newRange used)
 
         codeCells =
             concatMap
@@ -103,24 +98,20 @@ prepareDump memorySize fillBytes sections = do
                     _other -> []
                 )
 
-        dataCells =
-            concatMap
-                ( \case
-                    DataToken{dtValue} -> case dtValue of
-                        DByte bs -> map (Just . Value) bs
-                        DWord ws -> map (Just . Value) $ concatMap (wordSplit . operandValue) ws
-                        DSpace len fill -> replicate len (Value <$> fill)
-                )
+        dataCells start tokens =
+            concat $ zipWith tokenCells (scanl (+) start (map byteSize tokens)) tokens
+
+        tokenCells addr DataToken{dtValue} =
+            zip [addr ..] $ case dtValue of
+                DByte bs -> map Value bs
+                DWord ws -> map Value $ concatMap (wordSplit . operandValue) ws
+                DSpace len fill -> maybe [] (replicate len . Value) fill
 
         operandValue (Literal w) = w
         operandValue (LabelAddress _ addr) = addr
 
         sectionKind Code{} = "text" :: Text
         sectionKind Data{} = "data"
-
-        addSection cells offset len dump =
-            let dump' = [(addr, cell) | (addr, Just cell) <- zip [offset ..] cells]
-             in (offset + len, dump' <> dump)
 
 -- | Translation-time layout summary derived from the section list.
 computeDumpStats :: (ByteSize isa, ByteSizeT w) => [Section isa w l] -> DumpStats

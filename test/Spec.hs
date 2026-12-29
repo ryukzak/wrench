@@ -406,8 +406,8 @@ spaceTests =
             rejected "buf: .space 4, 0, 0" ["data.s:2:17"]
         , testCase "rejects a buffer one byte past the end of memory" $
             rejected ".org 4\nbuf: .space 13" ["it needs 17 bytes", "memory_size is 16 bytes"]
-        , testCase "rejects a buffer starting before memory" $
-            rejected ".org -4\nbuf: .space 13" ["negative address: -4"]
+        , testCase "rejects a negative .org" $
+            rejected ".org -4\nbuf: .space 13" ["data.s:2:6", "expected 0.."]
         , testCase "rejects a buffer overlapping the next section" $
             rejected "buf: .space 8\n.data\n.org 7\nx: .byte 1" ["sections overlap"]
         ]
