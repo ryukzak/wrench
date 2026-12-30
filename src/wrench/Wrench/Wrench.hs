@@ -110,11 +110,11 @@ prettyLabels showAddr rLabels =
 runWrenchIO :: Options -> IO ()
 runWrenchIO opts@Options{input, configFile, configText, isa, stats, verbose, limits = Limits{lInstruction, lMemory}} = do
     when verbose $ pPrint opts
-    let loaded = either (error . toText) (if stats then withExecutionStats else id)
+    let loaded = either (inputFailure . toText) (pure . if stats then withExecutionStats else id)
     rawConf <- case (configFile, configText) of
-        (Just _, Just _) -> error "use either --conf or --conf-text"
-        (Just fn, _) -> loaded <$> readConfig fn
-        (_, Just text) -> return $ loaded $ parseConfig $ encodeUtf8 text
+        (Just _, Just _) -> inputFailure "use either --conf or --conf-text"
+        (Just fn, _) -> readConfig fn >>= loaded
+        (_, Just text) -> loaded $ parseConfig $ encodeUtf8 text
         (Nothing, Nothing) -> return def
     conf@Config{cLimit, cMemorySize} <- ensureSeed rawConf
 
@@ -126,12 +126,12 @@ runWrenchIO opts@Options{input, configFile, configText, isa, stats, verbose, lim
 
     src <- (<> "\n") . decodeUtf8 <$> if input == "-" then B.getContents else readFileBS input
     resolved <- case isa of
-        Just name -> maybe (isaFailure $ "unknown isa: " <> toText name) return $ readMaybe name
+        Just name -> maybe (inputFailure $ "unknown isa: " <> toText name) return $ readMaybe name
         Nothing -> case detectIsa (toText src) of
             Right detected -> do
                 when verbose $ putTextLn $ "detected isa: " <> isaName detected
                 return detected
-            Left reason -> isaFailure $ "cannot detect isa (" <> reason <> "), pass --isa"
+            Left reason -> inputFailure $ "cannot detect isa (" <> reason <> "), pass --isa"
     let opts' = opts{isa = Just $ toString $ isaName resolved}
     case resolved of
         RiscIv -> wrenchIO @(RiscIvSt Int32) [] opts' conf src
@@ -141,8 +141,8 @@ runWrenchIO opts@Options{input, configFile, configText, isa, stats, verbose, lim
         M68k -> wrenchIO @(M68kSt Int32) [] opts' conf src
         Wasm32 -> wrenchIO @(Wasm32St Int32) [resolveLocalNames] opts' conf src
     where
-        isaFailure :: Text -> IO a
-        isaFailure msg = do
+        inputFailure :: Text -> IO a
+        inputFailure msg = do
             SIO.hPutStrLn SIO.stderr $ "error: " <> toString msg
             exitFailure
 
@@ -222,7 +222,7 @@ wrench ::
     -> Config
     -> String
     -> Either Text (Result (IntMap (Cell isa2 w)) w)
-wrench preprocessors Options{input = fn, verbose, limits = Limits{lStateLog}} Config{cMemorySize, cLimit, cMemoryMappedIoFlat, cReports, cSeed, cZeroMemoryInit, cIsaOptions} src = do
+wrench preprocessors Options{input = fn, verbose, limits = Limits{lStateLog}} conf@Config{cMemorySize, cLimit, cMemoryMappedIoFlat, cReports, cSeed, cZeroMemoryInit} src = do
     let (memoryGen, isaGen) = Random.split (Random.mkStdGen $ fromMaybe 0 cSeed)
         memoryFillBytes =
             if fromMaybe False cZeroMemoryInit
@@ -238,7 +238,7 @@ wrench preprocessors Options{input = fn, verbose, limits = Limits{lStateLog}} Co
     let mIoStreams = bimap (map int2mword) (map int2mword) <$> fromMaybe mempty cMemoryMappedIoFlat
         ioDump = mkIoMem mIoStreams dump
         initial :: st = initState (fromEnum pc) ioDump isaGen
-    st <- maybe (Right initial) (`configureIsa` initial) cIsaOptions
+    st <- configureIsa conf initial
 
     (traceLog, finalState) <- powerOn cLimit lStateLog labels st
 

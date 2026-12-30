@@ -130,12 +130,12 @@ Each ALU has its own execution unit. By default all operations take one cycle.
 Set the latency of individual ALU instructions in the simulation YAML.
 
 ```yaml
-isa_options:
+vliw:
   latency:
     add: 1
     mul: 2
     div: 8
-  div_ii: 1
+  div_initiation_interval: 1
 ```
 
 An operation issued in cycle `c` with latency `L` captures its operands on issue.
@@ -166,9 +166,10 @@ Slot utilization counts issued operations, including a long operation just once.
 
 #### Pipelined division
 
-`div_ii` sets the initiation interval (II) between divisions on the **same** ALU.
+`div_initiation_interval` sets the minimum number of cycles between the starts of two
+divisions on the **same** ALU.
 It defaults to the `div` latency, so the unit normally stays busy until completion.
-An II of 1 allows a fresh division every cycle. Only `div` can overlap with another
+An interval of 1 allows a fresh division every cycle. Only `div` can overlap with another
 `div` on that unit. An unrelated operation, including `rem`, has to wait until
 the last division completes. The other ALU has its own divider.
 
@@ -189,8 +190,8 @@ wrench --isa vliw-iv example/vliw-iv/pipeline.s -c example/vliw-iv/pipeline.yaml
 | `24 / 4`  |     4 |        12 |      6 |
 
 In the report, `{vliw:pending}` lists each destination and its first usable cycle.
-At cycle 5 it shows `a0@10, a1@11, a2@12`. Try changing `div_ii` to 2. The second
-division now conflicts with the first. Restore `div_ii: 1` and remove one empty
+At cycle 5 it shows `a0@10, a1@11, a2@12`. Try changing `div_initiation_interval` to 2. The second
+division now conflicts with the first. Restore `div_initiation_interval: 1` and remove one empty
 bundle instead. Now `mv` reads `a0` one cycle early.
 
 ### Slot 0 and Slot 1: ALU Operations (Identical)

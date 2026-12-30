@@ -1,11 +1,11 @@
 name: Three overlapping divisions
 limit: 20
 memory_size: 256
-isa_options:
+vliw:
   latency:
     mul: 2
     div: 8
-  div_ii: 1
+  div_initiation_interval: 1
 reports:
   - name: Writeback by cycle
     slice: all

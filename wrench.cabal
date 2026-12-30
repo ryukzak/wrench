@@ -33,7 +33,7 @@ library
       Wrench.Isa.M68k
       Wrench.Isa.RiscIv
       Wrench.Isa.VliwIv
-      Wrench.Isa.VliwIv.Timing
+      Wrench.Isa.VliwIv.Config
       Wrench.Isa.Wasm32
       Wrench.Isa.Wasm32.Execute
       Wrench.Isa.Wasm32.Instruction
@@ -119,7 +119,7 @@ executable wrench
       Wrench.Isa.M68k
       Wrench.Isa.RiscIv
       Wrench.Isa.VliwIv
-      Wrench.Isa.VliwIv.Timing
+      Wrench.Isa.VliwIv.Config
       Wrench.Isa.Wasm32
       Wrench.Isa.Wasm32.Execute
       Wrench.Isa.Wasm32.Instruction

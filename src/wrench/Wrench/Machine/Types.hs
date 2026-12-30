@@ -45,7 +45,6 @@ module Wrench.Machine.Types (
     halted,
 ) where
 
-import Data.Aeson (Object)
 import Data.Bits
 import Data.Default (Default, def)
 import Data.IntMap.Strict qualified as IM
@@ -58,6 +57,7 @@ import Prelude qualified
 import Relude
 import Relude.Extra (keys)
 import System.Random (StdGen)
+import Wrench.Config (Config (..))
 import Wrench.Report.View (Stat, View)
 
 -- * State
@@ -152,8 +152,9 @@ type family MemOf st
 class InitState st where
     initState :: Int -> MemOf st -> StdGen -> st
 
-    configureIsa :: Object -> st -> Either Text st
-    configureIsa _ _ = Left "This ISA does not support isa_options"
+    configureIsa :: Config -> st -> Either Text st
+    configureIsa Config{cVliw = Just _} _ = Left "The vliw section requires --isa vliw-iv"
+    configureIsa _ st = Right st
 
 class Inspectable st where
     type WordOf st
