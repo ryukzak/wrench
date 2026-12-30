@@ -85,6 +85,7 @@ translate ::
 translate preprocessors memorySize fillBytes fn src = do
     src' <- first (preprocessorError fn src) $ preprocess preprocessors src
     sections <- first (parseError src) $ parse asmParser fn src'
+    checkLayout memorySize sections
     labels <- evaluateLabels sections
     let resolveLabel l = labels !? l
     code <- traverse (uncurry (derefSection resolveLabel)) (markupSectionOffsets 0 sections)
