@@ -7,6 +7,7 @@
 module Wrench.Isa.VliwIv (
     VliwIvIsa (..),
     VliwIvSt (..),
+    Ctrl (..),
     Register (..),
     VliwLoadAcc,
     emptyVliwLoad,
@@ -15,12 +16,15 @@ module Wrench.Isa.VliwIv (
 import Data.Bits (bit, shiftL, shiftR, (.&.), (.|.))
 import Data.Default
 import Data.IntMap.Strict qualified as IM
+import Data.List (partition)
 import Data.Text qualified as T
 import Relude
 import Relude.Extra
 import System.Random (StdGen, uniformR)
 import Text.Megaparsec (choice, getOffset, setOffset)
 import Text.Megaparsec.Char (char, hspace, string)
+import Wrench.Config (Config (..))
+import Wrench.Isa.VliwIv.Config
 import Wrench.Machine.Memory
 import Wrench.Machine.Types (
     ByteSizeT (..),
@@ -475,16 +479,52 @@ cmd3args mnemonic constructor a b c =
 
 -- * Machine
 
+data Write w = Write
+    { destination :: !Register
+    , readyAt :: !Cycle
+    , operation :: !Text
+    , result :: !w
+    }
+    deriving (Show)
+
+data Alu w = Alu
+    { idleAt :: !Cycle
+    , divideAt :: !Cycle
+    , pending :: ![Write w]
+    }
+    deriving (Show)
+
+instance Default (Alu w) where
+    def = Alu{idleAt = 0, divideAt = 0, pending = []}
+
+data Ctrl = Ctrl
+    { pc :: !Int
+    , stopped :: !Bool
+    , cycleNumber :: !Cycle
+    }
+    deriving (Eq, Show)
+
 data VliwIvSt w = VliwIvSt
-    { pc :: Int
+    { alu1, alu2 :: !(Alu w)
     , mem :: IoMem (VliwIvIsa w w) w
+    , ctrl :: !Ctrl
     , regs :: HashMap Register w
-    , stopped :: Bool
+    , config :: !VLIWConfig
     , internalError :: Maybe Text
     , randomGen :: !StdGen
     , vliwLoad :: !VliwLoadAcc
     }
     deriving (Show)
+
+type Execute w = State (VliwIvSt w) ()
+
+pendingWrites :: VliwIvSt w -> Text
+pendingWrites VliwIvSt{alu1, alu2, ctrl = Ctrl{cycleNumber}} =
+    case sortOn readyAt (pending alu1 <> pending alu2) of
+        [] -> "-"
+        writes -> T.intercalate ", " (map render writes)
+    where
+        render Write{destination, readyAt} = T.toLower (show destination) <> ":" <> show (readyAt - cycleNumber)
 
 getRandoms :: forall w. Int -> State (VliwIvSt w) [Int]
 getRandoms n = do
@@ -492,14 +532,6 @@ getRandoms n = do
     let (xs, gen) = runState (replicateM n (state (uniformR (0, maxBound)))) randomGen
     put st{randomGen = gen}
     return xs
-
-setPc :: forall w. Int -> State (VliwIvSt w) ()
-setPc addr = modify $ \st -> st{pc = addr}
-
-nextPc :: forall w. State (VliwIvSt w) ()
-nextPc = do
-    VliwIvSt{pc} <- get
-    setPc (pc + 14) -- Bundle size 14 bytes
 
 raiseInternalError :: Text -> State (VliwIvSt w) ()
 raiseInternalError msg = modify $ \st -> st{internalError = Just msg}
@@ -552,12 +584,14 @@ setByte addr byte = do
 type instance MemOf (VliwIvSt w) = IoMem (VliwIvIsa w w) w
 
 instance (IsWord w) => InitState (VliwIvSt w) where
-    initState pc dump randomGen =
+    initState Config{cVliw} pc dump randomGen =
         VliwIvSt
-            { pc
+            { alu1 = def
+            , alu2 = def
             , mem = dump{mInstrFetchReads = const 1}
+            , ctrl = Ctrl{pc, stopped = False, cycleNumber = 0}
             , regs = def
-            , stopped = False
+            , config = fromMaybe def cVliw
             , internalError = Nothing
             , randomGen
             , vliwLoad = emptyVliwLoad
@@ -567,18 +601,22 @@ instance (IsWord w) => Inspectable (VliwIvSt w) where
     type WordOf (VliwIvSt w) = w
     type IsaOf (VliwIvSt w) = VliwIvIsa w w
 
-    programCounter VliwIvSt{pc} = pc
+    programCounter = pc . ctrl
     memoryDump VliwIvSt{mem} = mem
     ioStreams VliwIvSt{mem = IoMem{mIoStreams}} = mIoStreams
-    isHalted VliwIvSt{stopped} = stopped
+    isHalted = stopped . ctrl
 
     views =
-        withRenames
-            [(show r, name) | r <- allRegisters, name : _ <- [asmNames r]]
-            [ valueView name ("Register `" <> T.intercalate "`/`" (asmNames r) <> "`.") (fromMaybe 0 . (!? r) . regs . seState)
-            | r <- allRegisters
-            , name <- asmNames r
-            ]
+        flagView
+            "vliw:pending"
+            "Pending writes in completion order as `register:cycles remaining`."
+            (pendingWrites . seState)
+            : withRenames
+                [(show r, name) | r <- allRegisters, name : _ <- [asmNames r]]
+                [ valueView name ("Register `" <> T.intercalate "`/`" (asmNames r) <> "`.") (fromMaybe 0 . (!? r) . regs . seState)
+                | r <- allRegisters
+                , name <- asmNames r
+                ]
         where
             asmNames r = [n | (n, r') <- registerNames, r' == r]
 
@@ -592,37 +630,203 @@ instance (IsWord w) => Inspectable (VliwIvSt w) where
             (renderBundlesByLoad . vliwLoad . seFinal)
         ]
 
+-- Read operands in the seeded slot order, after validating the whole bundle.
+data AluAction w = AluAction
+    { instruction :: AluOp w w
+    , opName :: Text
+    , latency :: Cycle
+    , rd :: Register
+    , sources :: [Register]
+    , compute :: State (VliwIvSt w) w
+    }
+
+decodeAlu :: forall w. (IsWord w) => AluLatency -> AluOp w w -> Maybe (AluAction w)
+decodeAlu times instruction = case instruction of
+    NopA -> Nothing
+    Addi rd a k -> unary "addi" rd a (+ k)
+    Add rd a b -> binary "add" rd a b (+)
+    Sub rd a b -> binary "sub" rd a b (-)
+    Mul rd a b -> binary "mul" rd a b (*)
+    Mulh rd a b -> binary "mulh" rd a b $ \x y ->
+        fromInteger $ (toInteger x * toInteger y) `shiftR` (8 * byteSizeT @w)
+    Div rd a b -> binary "div" rd a b $ \x y -> case y of
+        0 -> -1
+        -1 | x == minBound -> x
+        _ -> quot x y
+    Rem rd a b -> binary "rem" rd a b $ \x y -> case y of
+        0 -> x
+        -1 | x == minBound -> 0
+        _ -> rem x y
+    Sll rd a b -> binary "sll" rd a b $ \x y -> x `shiftL` (fromEnum y .&. 0x1F)
+    Srl rd a b -> binary "srl" rd a b $ \x y -> lShiftR x (y .&. 0x1F)
+    Sra rd a b -> binary "sra" rd a b $ \x y -> x `shiftR` (fromEnum y .&. 0x1F)
+    And rd a b -> binary "and" rd a b (.&.)
+    Or rd a b -> binary "or" rd a b (.|.)
+    Xor rd a b -> binary "xor" rd a b xor
+    Slti rd a k -> unary "slti" rd a $ \x -> if x < k then 1 else 0
+    Lui rd k -> action "lui" rd [] (return $ k `shiftL` 12)
+    Mv rd a -> unary "mv" rd a id
+    where
+        action opName rd sources compute =
+            Just AluAction{instruction, opName, latency = latencyFor times opName, rd, sources, compute}
+        unary name rd a f = action name rd [a] (f <$> getReg a)
+        binary name rd a b f = action name rd [a, b] (f <$> getReg a <*> getReg b)
+
+memoryRegs :: MemoryOp w l -> [Register]
+memoryRegs = \case
+    NopM -> []
+    Lw rd ref -> [rd, mrReg ref]
+    Lb rd ref -> [rd, mrReg ref]
+    Sw rs ref -> [rs, mrReg ref]
+    Sb rs ref -> [rs, mrReg ref]
+
+controlRegs :: ControlOp w l -> [Register]
+controlRegs = \case
+    NopC -> []
+    Halt -> []
+    J _ -> []
+    Jal rd _ -> [rd]
+    Jalr rd rs _ -> [rd, rs]
+    Beqz rs _ -> [rs]
+    Bnez rs _ -> [rs]
+    Blt a b _ -> [a, b]
+    Bge a b _ -> [a, b]
+    Bltu a b _ -> [a, b]
+    Bgeu a b _ -> [a, b]
+    Beq a b _ -> [a, b]
+    Bne a b _ -> [a, b]
+
+checkAccess :: Text -> Alu w -> Register -> Either Text ()
+checkAccess unit Alu{pending} r =
+    forM_ pending $ \Write{destination, operation, readyAt} ->
+        when (destination == r)
+            $ Left
+            $ T.toLower (show r) <> " pending from " <> unit <> " " <> operation <> " until cycle " <> show readyAt
+
+reserveAlu :: Cycle -> Maybe Cycle -> Text -> Alu w -> Maybe (AluAction w) -> [Register] -> Either Text (Alu w)
+reserveAlu _ _ _ alu Nothing _ = Right alu
+reserveAlu now interval unit alu@Alu{idleAt, divideAt} (Just AluAction{instruction, opName, latency, rd}) siblings = do
+    let ready = now + latency
+        (available, nextDiv) = case instruction of
+            Div{} -> (divideAt, now + fromMaybe latency interval)
+            _ -> (idleAt, max divideAt ready)
+    when (now < available)
+        $ Left
+        $ unit <> " busy for " <> opName <> " until cycle " <> show available
+    when (ready > now + 1 && rd /= Zero && rd `elem` siblings)
+        $ Left
+        $ T.toLower (show rd) <> " used in the same bundle as " <> unit <> " result due at cycle " <> show ready
+    return alu{idleAt = ready, divideAt = nextDiv}
+
+prepareBundle :: (IsWord w) => VliwIvSt w -> VliwIvIsa w w -> Either Text (Execute w, Execute w)
+prepareBundle VliwIvSt{ctrl, alu1, alu2, config} VliwIvIsa{alu1Op, alu2Op, memOp, ctrlOp} = do
+    let a = decodeAlu (vLatency config) alu1Op
+        b = decodeAlu (vLatency config) alu2Op
+        touched = maybe [] (\AluAction{rd, sources} -> rd : sources)
+        other = memoryRegs memOp <> controlRegs ctrlOp
+    forM_ (touched a <> touched b <> other) $ \r -> do
+        checkAccess "ALU1" alu1 r
+        checkAccess "ALU2" alu2 r
+    let reserve = reserveAlu (cycleNumber ctrl) (divisionInterval $ vInitiationInterval config)
+    alu1' <- reserve "ALU1" alu1 a (touched b <> other)
+    alu2' <- reserve "ALU2" alu2 b (touched a <> other)
+    let end = max (idleAt alu1') (idleAt alu2')
+        run1 = aluProcess alu1' a >>= \alu1 -> modify' $ \st -> st{alu1}
+        run2 = aluProcess alu2' b >>= \alu2 -> modify' $ \st -> st{alu2}
+    case ctrlOp of
+        Halt | end > cycleNumber ctrl + 1 -> Left $ "halt before ALU completion at cycle " <> show end
+        _ -> return (run1, run2)
+
+aluProcess :: Alu w -> Maybe (AluAction w) -> State (VliwIvSt w) (Alu w)
+aluProcess alu Nothing = return alu
+aluProcess alu@Alu{idleAt, pending} (Just AluAction{opName, latency, rd, compute}) = do
+    !result <- compute
+    if latency == 1 || rd == Zero
+        then setReg rd result >> return alu
+        else do
+            let write = Write{destination = rd, readyAt = idleAt, operation = opName, result}
+            return alu{pending = write : pending}
+
+writeBack :: Cycle -> Alu w -> State (VliwIvSt w) (Alu w)
+writeBack now alu@Alu{pending} = do
+    let (done, rest) = partition ((<= now) . readyAt) pending
+    forM_ done $ \Write{destination, result} -> setReg destination result
+    return alu{pending = rest}
+
+memProcess :: (IsWord w) => MemoryOp w w -> Execute w
+memProcess NopM = return ()
+memProcess (Lw rd ref) = do
+    addr <- memAddress ref
+    getWord addr >>= setReg rd
+memProcess (Lb rd ref) = do
+    addr <- memAddress ref
+    b <- getByte addr
+    setReg rd $ fromIntegral (fromIntegral b :: Int8)
+memProcess (Sw rs ref) = do
+    value <- getReg rs
+    addr <- memAddress ref
+    setWord addr value
+memProcess (Sb rs ref) = do
+    value <- getReg rs
+    addr <- memAddress ref
+    setByte addr (fromIntegral value)
+
+memAddress :: (IsWord w) => MemRef w -> State (VliwIvSt w) Int
+memAddress MemRef{mrOffset, mrReg} = do
+    base <- getReg mrReg
+    return $ fromEnum (base + mrOffset)
+
+ctrlProcess :: (IsWord w) => Ctrl -> ControlOp w w -> Execute w
+ctrlProcess ctrl@Ctrl{pc} op = case op of
+    NopC -> advance
+    Halt -> modify' $ \st -> st{ctrl = ctrl{stopped = True}}
+    J k -> jump k
+    Jal rd k -> link rd >> jump k
+    Jalr rd rs k -> do
+        base <- getReg rs
+        link rd
+        setPc $ fromEnum (base + k)
+    Beqz rs k -> getReg rs >>= branch k . (== 0)
+    Bnez rs k -> getReg rs >>= branch k . (/= 0)
+    Blt a b k -> compareRegs a b k (<)
+    Bge a b k -> compareRegs a b k (>=)
+    Bltu a b k -> compareRegs a b k ((<) `on` fromSign)
+    Bgeu a b k -> compareRegs a b k ((>=) `on` fromSign)
+    Beq a b k -> compareRegs a b k (==)
+    Bne a b k -> compareRegs a b k (/=)
+    where
+        setPc addr = modify' $ \st -> st{ctrl = ctrl{pc = addr}}
+        advance = setPc (pc + 14)
+        link rd = setReg rd (toEnum pc + 14)
+        jump k = setPc (pc + fromEnum k)
+        branch k taken = if taken then jump k else advance
+        compareRegs a b k cond = (cond <$> getReg a <*> getReg b) >>= branch k
+
 instance (IsWord w) => Machine (VliwIvSt w) (VliwIvIsa w w) w where
     instructionFetch = do
         st <- get
         case st of
             VliwIvSt{internalError = Just err} -> return $ Left err
-            VliwIvSt{stopped = True} -> return $ Left halted
-            VliwIvSt{pc, mem} ->
+            VliwIvSt{ctrl = Ctrl{stopped = True}} -> return $ Left halted
+            VliwIvSt{ctrl = Ctrl{pc}, mem} ->
                 case readInstruction mem pc of
                     Left err -> return $ Left err
                     Right (mem', instruction) -> do
                         put st{mem = mem'}
                         return $ Right (pc, instruction)
 
-    instructionExecute _pc bundle@VliwIvIsa{memOp, alu1Op, alu2Op, ctrlOp} = do
-        -- Tally per-bundle slot usage for the vliw:* report variables.
-        modify $ \st -> st{vliwLoad = recordBundle bundle (vliwLoad st)}
-        -- Execute ALU1, ALU2 and Memory slots one by one in random order:
-        -- each slot reads registers written by the slots before it
-        let slots =
-                [ computeMem memOp >>= applyMemResult
-                , computeAlu alu1Op >>= applyAluResult
-                , computeAlu alu2Op >>= applyAluResult
-                ]
-        shuffledSlots <- shuffleList slots
-        forM_ shuffledSlots id
-
-        -- Execute control operation (always last, may branch)
-        branched <- execCtrl ctrlOp
-
-        -- If no branch taken, advance PC
-        unless branched nextPc
+    instructionExecute address bundle@VliwIvIsa{memOp, ctrlOp} = do
+        st@VliwIvSt{ctrl = control@Ctrl{cycleNumber}, vliwLoad} <- get
+        case prepareBundle st bundle of
+            Left err -> raiseInternalError $ "cycle " <> show cycleNumber <> ", pc " <> show address <> ": " <> err
+            Right (run1, run2) -> do
+                slots <- shuffleList [memProcess memOp, run1, run2]
+                sequence_ slots
+                ctrlProcess control ctrlOp
+                let next = cycleNumber + 1
+                alu1 <- gets alu1 >>= writeBack next
+                alu2 <- gets alu2 >>= writeBack next
+                modify' $ \s -> s{alu1, alu2, ctrl = (ctrl s){cycleNumber = next}, vliwLoad = recordBundle bundle vliwLoad}
         where
             shuffleList :: [a] -> State (VliwIvSt w) [a]
             shuffleList [] = return []
@@ -639,141 +843,3 @@ instance (IsWord w) => Machine (VliwIvSt w) (VliwIvIsa w w) w where
                     (before, item : after) -> item : shuffle (before ++ after) rest
                     _ -> xs
             shuffle xs [] = xs
-
-            -- Compute memory operation result without applying it
-            computeMem :: MemoryOp w w -> State (VliwIvSt w) (Maybe (Register, w))
-            computeMem NopM = return Nothing
-            computeMem (Lw lwRd (MemRef mrOffset mrReg)) = do
-                rs1' <- getReg mrReg
-                w <- getWord $ fromEnum (mrOffset + rs1')
-                return $ Just (lwRd, w)
-            computeMem (Lb lbRd (MemRef mrOffset mrReg)) = do
-                rs1' <- getReg mrReg
-                b <- getByte $ fromEnum (mrOffset + rs1')
-                return $ Just (lbRd, fromIntegral (fromIntegral b :: Int8))
-            computeMem (Sw swRs2 (MemRef mrOffset mrReg)) = do
-                rs2' <- getReg swRs2
-                mrReg' <- getReg mrReg
-                setWord (fromEnum (mrReg' + mrOffset)) rs2'
-                return Nothing
-            computeMem (Sb sbRs2 (MemRef mrOffset mrReg)) = do
-                rs2' <- getReg sbRs2
-                mrReg' <- getReg mrReg
-                setByte (fromEnum (mrReg' + mrOffset)) $ fromIntegral rs2'
-                return Nothing
-
-            -- Apply memory operation result
-            applyMemResult :: Maybe (Register, w) -> State (VliwIvSt w) ()
-            applyMemResult Nothing = return ()
-            applyMemResult (Just (reg, val)) = setReg reg val
-
-            -- Compute ALU operation result without applying it
-            computeAlu :: AluOp w w -> State (VliwIvSt w) (Maybe (Register, w))
-            computeAlu NopA = return Nothing
-            computeAlu (Addi addiRd addiRs1 addiK) = do
-                rs1' <- getReg addiRs1
-                return $ Just (addiRd, rs1' + addiK)
-            computeAlu (Add addRd addRs1 addRs2) = aluOpCompute addRd addRs1 addRs2 id id (+)
-            computeAlu (Sub subRd subRs1 subRs2) = aluOpCompute subRd subRs1 subRs2 id id (-)
-            computeAlu (Mul mulRd mulRs1 mulRs2) = aluOpCompute mulRd mulRs1 mulRs2 id id (*)
-            computeAlu (Mulh mulhRd mulhRs1 mulhRs2) =
-                aluOpCompute
-                    mulhRd
-                    mulhRs1
-                    mulhRs2
-                    fromIntegral
-                    fromIntegral
-                    ( \(r1 :: Integer) r2 ->
-                        let x = r1 * r2
-                            shift = 8 * byteSizeT @w
-                         in fromIntegral (x `shiftR` shift)
-                    )
-            computeAlu (Div divRd divRs1 divRs2) = aluOpCompute divRd divRs1 divRs2 id id $ \r1 r2 -> case r2 of
-                0 -> -1
-                -1 | r1 == minBound -> r1
-                _ -> quot r1 r2
-            computeAlu (Rem remRd remRs1 remRs2) = aluOpCompute remRd remRs1 remRs2 id id $ \r1 r2 -> case r2 of
-                0 -> r1
-                -1 | r1 == minBound -> 0
-                _ -> rem r1 r2
-            computeAlu (Sll sllRd sllRs1 sllRs2) = aluOpCompute sllRd sllRs1 sllRs2 id id (\r1 r2 -> r1 `shiftL` (fromEnum r2 .&. 0x1F))
-            computeAlu (Srl srlRd srlRs1 srlRs2) = aluOpCompute srlRd srlRs1 srlRs2 id id (\r1 r2 -> lShiftR r1 (r2 .&. 0x1F))
-            computeAlu (Sra sraRd sraRs1 sraRs2) = aluOpCompute sraRd sraRs1 sraRs2 id id (\r1 r2 -> r1 `shiftR` (fromEnum r2 .&. 0x1F))
-            computeAlu (And andRd andRs1 andRs2) = aluOpCompute andRd andRs1 andRs2 id id (.&.)
-            computeAlu (Or orRd orRs1 orRs2) = aluOpCompute orRd orRs1 orRs2 id id (.|.)
-            computeAlu (Xor xorRd xorRs1 xorRs2) = aluOpCompute xorRd xorRs1 xorRs2 id id xor
-            computeAlu (Slti sltiRd sltiRs1 sltiK) = do
-                rs1' <- getReg sltiRs1
-                return $ Just (sltiRd, if rs1' < sltiK then 1 else 0)
-            computeAlu (Lui luiRd luiK) = return $ Just (luiRd, luiK `shiftL` 12)
-            computeAlu (Mv mvRd mvRs) = do
-                val <- getReg mvRs
-                return $ Just (mvRd, val)
-
-            -- Apply ALU operation result
-            applyAluResult :: Maybe (Register, w) -> State (VliwIvSt w) ()
-            applyAluResult Nothing = return ()
-            applyAluResult (Just (reg, val)) = setReg reg val
-
-            -- Helper for ALU operations with two source registers
-            aluOpCompute rd rs1 rs2 f1 f2 fd = do
-                r1 <- f1 <$> getReg rs1
-                r2 <- f2 <$> getReg rs2
-                return $ Just (rd, fd r1 r2)
-
-            execCtrl NopC = return False
-            execCtrl (J jK) = do
-                VliwIvSt{pc} <- get
-                setPc (pc + fromEnum jK)
-                return True
-            execCtrl (Jal jalRd jalK) = do
-                VliwIvSt{pc} <- get
-                setReg jalRd (toEnum pc + 14)
-                setPc (pc + fromEnum jalK)
-                return True
-            execCtrl (Jalr jalrRd jalrRs1 jalrK) = do
-                VliwIvSt{pc} <- get
-                rs1' <- getReg jalrRs1
-                setReg jalrRd (toEnum pc + 14)
-                setPc (fromEnum (rs1' + jalrK))
-                return True
-            execCtrl (Beqz beqzRs1 beqzK) = branchIf beqzRs1 beqzK (== 0)
-            execCtrl (Bnez bnezRs1 bnezK) = branchIf bnezRs1 bnezK (/= 0)
-            execCtrl (Blt bltRs1 bltRs2 bltK) = branchIf2 bltRs1 bltRs2 bltK (<)
-            execCtrl (Bge bgeRs1 bgeRs2 bgeK) = branchIf2 bgeRs1 bgeRs2 bgeK (>=)
-            execCtrl (Bltu bltuRs1 bltuRs2 bltuK) = branchIf2u bltuRs1 bltuRs2 bltuK (<)
-            execCtrl (Bgeu bgeuRs1 bgeuRs2 bgeuK) = branchIf2u bgeuRs1 bgeuRs2 bgeuK (>=)
-            execCtrl (Beq beqRs1 beqRs2 beqK) = branchIf2 beqRs1 beqRs2 beqK (==)
-            execCtrl (Bne bneRs1 bneRs2 bneK) = branchIf2 bneRs1 bneRs2 bneK (/=)
-            execCtrl Halt = do
-                modify $ \st -> st{stopped = True}
-                return True
-
-            branchIf rs1 k cond = do
-                VliwIvSt{pc} <- get
-                rs1' <- getReg rs1
-                if cond rs1'
-                    then do
-                        setPc (pc + fromEnum k)
-                        return True
-                    else return False
-
-            branchIf2 rs1 rs2 k cond = do
-                VliwIvSt{pc} <- get
-                rs1' <- getReg rs1
-                rs2' <- getReg rs2
-                if cond rs1' rs2'
-                    then do
-                        setPc (pc + fromEnum k)
-                        return True
-                    else return False
-
-            branchIf2u rs1 rs2 k cond = do
-                VliwIvSt{pc} <- get
-                rs1' <- fromSign <$> getReg rs1
-                rs2' <- fromSign <$> getReg rs2
-                if cond rs1' rs2'
-                    then do
-                        setPc (pc + fromEnum k)
-                        return True
-                    else return False

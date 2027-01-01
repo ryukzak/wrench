@@ -132,6 +132,8 @@ runWrenchIO opts@Options{input, configFile, configText, isa, stats, verbose, lim
                 when verbose $ putTextLn $ "detected isa: " <> isaName detected
                 return detected
             Left reason -> isaFailure $ "cannot detect isa (" <> reason <> "), pass --isa"
+    when (resolved /= VliwIv && isJust (cVliw conf)) $
+        isaFailure "The vliw section requires --isa vliw-iv"
     let opts' = opts{isa = Just $ toString $ isaName resolved}
     case resolved of
         RiscIv -> wrenchIO @(RiscIvSt Int32) [] opts' conf src
@@ -222,7 +224,7 @@ wrench ::
     -> Config
     -> String
     -> Either Text (Result (IntMap (Cell isa2 w)) w)
-wrench preprocessors Options{input = fn, verbose, limits = Limits{lStateLog}} Config{cMemorySize, cLimit, cMemoryMappedIoFlat, cReports, cSeed, cZeroMemoryInit} src = do
+wrench preprocessors Options{input = fn, verbose, limits = Limits{lStateLog}} conf@Config{cMemorySize, cLimit, cMemoryMappedIoFlat, cReports, cSeed, cZeroMemoryInit} src = do
     let (memoryGen, isaGen) = Random.split (Random.mkStdGen $ fromMaybe 0 cSeed)
         memoryFillBytes =
             if fromMaybe False cZeroMemoryInit
@@ -237,7 +239,7 @@ wrench preprocessors Options{input = fn, verbose, limits = Limits{lStateLog}} Co
     pc <- maybeToRight "_start label should be defined." (labels !? "_start")
     let mIoStreams = bimap (map int2mword) (map int2mword) <$> fromMaybe mempty cMemoryMappedIoFlat
         ioDump = mkIoMem mIoStreams dump
-        st :: st = initState (fromEnum pc) ioDump isaGen
+        st :: st = initState conf (fromEnum pc) ioDump isaGen
 
     (traceLog, finalState) <- powerOn cLimit lStateLog labels st
 

@@ -1,5 +1,7 @@
 module Wrench.Config (
     Config (..),
+    ReportConf (..),
+    ReportSlice (..),
     readConfig,
     parseConfig,
     ensureSeed,
@@ -15,7 +17,7 @@ import Relude
 import Relude.Extra
 import Relude.Unsafe qualified as Unsafe
 import System.Random qualified as Random
-import Wrench.Report
+import Wrench.Isa.VliwIv.Config (VLIWConfig)
 
 readConfig :: FilePath -> IO (Either String Config)
 readConfig path = fromParsed <$> decodeFileEither path
@@ -34,6 +36,42 @@ ensureSeed conf = do
     gen <- Random.initStdGen
     let (seed, _gen') = Random.uniformR (0, maxBound :: Int) gen
     return conf{cSeed = Just seed}
+
+data ReportConf = ReportConf
+    { rcName :: Maybe Text
+    -- ^ Optional name of the report.
+    -- Example: Just "My Report"
+    , rcSlice :: ReportSlice
+    -- ^ Specifies which part of the report to select.
+    -- Example: HeadSlice 10
+    , rcAssert :: Maybe Text
+    -- ^ Optional assertion string to compare the report against.
+    -- Example: Just "Expected output"
+    , rcView :: Maybe Text
+    }
+    deriving (Generic, Show)
+
+instance FromJSON ReportConf where
+    parseJSON = genericParseJSON $ (aesonDrop 2 snakeCase){rejectUnknownFields = True}
+
+-- | Specifies which part of the report to select.
+data ReportSlice
+    = -- | Select the first 'n' records.
+      HeadSlice Int
+    | -- | Select all records.
+      AllSlice
+    | -- | Select the last 'n' records.
+      TailSlice Int
+    | -- | Select only the last record.
+      LastSlice
+    deriving (Show)
+
+instance FromJSON ReportSlice where
+    parseJSON (Array xs) | [String "head", Number n] <- toList xs = return $ HeadSlice $ round n
+    parseJSON (String "all") = return AllSlice
+    parseJSON (Array xs) | [String "tail", Number n] <- toList xs = return $ TailSlice $ round n
+    parseJSON (String "last") = return LastSlice
+    parseJSON _ = fail "Invalid slice format, expect: [\"head\", n], \"all\", [\"tail\", n], \"last\""
 
 executionStatsReport :: ReportConf
 executionStatsReport =
@@ -87,6 +125,8 @@ data Config = Config
     , cSeed :: Maybe Int
     -- ^ Optional seed for random number generation.
     , cZeroMemoryInit :: Maybe Bool
+    , cVliw :: Maybe VLIWConfig
+    -- ^ Optional ALU timings for VLIW-IV.
     }
     deriving (Generic, Show)
 
@@ -109,6 +149,7 @@ instance Default Config where
                     ]
             , cSeed = Nothing
             , cZeroMemoryInit = Just False
+            , cVliw = Nothing
             }
 
 instance Semigroup Config where
@@ -122,6 +163,7 @@ instance Semigroup Config where
             , cReports = cReports a <|> cReports b
             , cSeed = cSeed a <|> cSeed b
             , cZeroMemoryInit = cZeroMemoryInit a <|> cZeroMemoryInit b
+            , cVliw = cVliw a <|> cVliw b
             }
 
 instance FromJSON Config where
