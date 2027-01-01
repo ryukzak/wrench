@@ -10,6 +10,7 @@ module Wrench.Machine.Memory (
     word32ToHex,
     hexAddr,
     hexAddrWidth,
+    checkLayout,
     prepareDump,
     prettyDump,
     DumpStats (..),
@@ -49,33 +50,53 @@ prepareDump ::
     -> [Section isa w w]
     -> Either Text (Mem isa w)
 prepareDump memorySize fillBytes sections = do
-    (_, sectionCells, _) <- foldlM place (0, [], emptyIntervals) sections
-    let maxAddress = maximum1 $ 0 :| keys sectionCells
-        placeholder = zip [0 .. memorySize - 1] (map Value fillBytes)
-    if maxAddress > memorySize
-        then
-            Left $
-                "program does not fit in memory: it needs "
-                    <> show maxAddress
-                    <> " bytes, but memory_size is "
-                    <> show memorySize
-                    <> " bytes. Increase memory_size in the configuration."
-        else
-            Right
-                Mem
-                    { memorySize
-                    , memoryData = fromList (placeholder <> sectionCells)
-                    }
+    checkLayout memorySize sections
+    let placeholder = zip [0 .. memorySize - 1] (map Value fillBytes)
+        sectionCells = concat [cells offset section | (offset, section) <- walkSectionRanges 0 sections]
+    Right
+        Mem
+            { memorySize
+            , memoryData = fromList (placeholder <> sectionCells)
+            }
     where
-        place (offset, dump, used) section =
-            let start = fromMaybe offset (org section)
-                cells = case section of
-                    Code{codeTokens} -> codeCells codeTokens
-                    Data{dataTokens} -> dataCells dataTokens
-                len = length cells
+        cells offset Code{codeTokens} = codeCells offset codeTokens
+        cells offset Data{dataTokens} = dataCells offset dataTokens
+
+        codeCells offset tokens = zip [offset ..] $ concatMap mnemonicCells tokens
+
+        mnemonicCells (Mnemonic m) = Instruction m : replicate (byteSize m - 1) InstructionPart
+        mnemonicCells _other = []
+
+        dataCells offset tokens =
+            concat $ zipWith tokenCells (scanl (+) offset (map byteSize tokens)) tokens
+
+        tokenCells addr DataToken{dtValue} =
+            zip [addr ..] $ case dtValue of
+                DByte bs -> map Value bs
+                DWord ws -> map Value $ concatMap (wordSplit . operandValue) ws
+                DSpace len fill -> maybe [] (replicate len . Value) fill
+
+        operandValue (Literal w) = w
+        operandValue (LabelAddress _ addr) = addr
+
+checkLayout :: (ByteSize isa, IsWord w) => Int -> [Section isa w l] -> Either Text ()
+checkLayout memorySize sections = do
+    void $ foldlM place emptyIntervals ranges
+    let requiredBytes = maximum1 $ 0 :| [offset + byteSize section | (offset, section) <- ranges]
+    when (requiredBytes > memorySize)
+        $ Left
+        $ "program does not fit in memory: it needs "
+            <> show requiredBytes
+            <> " bytes, but memory_size is "
+            <> show memorySize
+            <> " bytes. Increase memory_size in the configuration."
+    where
+        ranges = walkSectionRanges 0 sections
+        place used (offset, section) =
+            let len = byteSize section
                 newRange =
                     if len > 0
-                        then recordRange start len emptyIntervals
+                        then recordRange offset len emptyIntervals
                         else emptyIntervals
                 overlap = intervalsIntersect newRange used
              in if intervalsSize overlap > 0
@@ -88,38 +109,9 @@ prepareDump memorySize fillBytes sections = do
                                 <> "] overlaps bytes already placed at mem["
                                 <> renderIntervalsHex overlap
                                 <> "]"
-                    else
-                        let (offset', dump') = addSection cells start dump
-                         in Right (offset', dump', intervalsUnion newRange used)
-
-        codeCells =
-            concatMap
-                ( \case
-                    Mnemonic m ->
-                        Instruction m : replicate (byteSize m - 1) InstructionPart
-                    _other -> []
-                )
-
-        dataCells =
-            concatMap
-                ( \case
-                    DataToken{dtValue} ->
-                        map
-                            Value
-                            $ case dtValue of
-                                DByte bs -> bs
-                                DWord ws -> concatMap (wordSplit . operandValue) ws
-                )
-
-        operandValue (Literal w) = w
-        operandValue (LabelAddress _ addr) = addr
-
+                    else Right (intervalsUnion newRange used)
         sectionKind Code{} = "text" :: Text
         sectionKind Data{} = "data"
-
-        addSection cells offset dump =
-            let dump' = zip [offset ..] cells
-             in (offset + length dump', dump' <> dump)
 
 -- | Translation-time layout summary derived from the section list.
 computeDumpStats :: (ByteSize isa, ByteSizeT w) => [Section isa w l] -> DumpStats
@@ -129,12 +121,12 @@ computeDumpStats sections =
         sectionRanges = walkSectionRanges 0 sections
         textIntervals =
             foldr
-                (\(s, lo) acc -> if isText s && byteSize s > 0 then recordRange lo (byteSize s) acc else acc)
+                (\(lo, s) acc -> if isText s && byteSize s > 0 then recordRange lo (byteSize s) acc else acc)
                 emptyIntervals
                 sectionRanges
         dataIntervals =
             foldr
-                (\(s, lo) acc -> if isData s && byteSize s > 0 then recordRange lo (byteSize s) acc else acc)
+                (\(lo, s) acc -> if isData s && byteSize s > 0 then recordRange lo (byteSize s) acc else acc)
                 emptyIntervals
                 sectionRanges
      in DumpStats
@@ -156,11 +148,11 @@ isData _ = False
 
 -- | Resolve each section's starting offset (respecting @.org@) and pair it
 --   with the section itself, in source order.
-walkSectionRanges :: (ByteSize isa, ByteSizeT w) => Int -> [Section isa w l] -> [(Section isa w l, Int)]
+walkSectionRanges :: (ByteSize isa, ByteSizeT w) => Int -> [Section isa w l] -> [(Int, Section isa w l)]
 walkSectionRanges _ [] = []
 walkSectionRanges offset (s : rest) =
-    let start = fromMaybe offset (org s)
-     in (s, start) : walkSectionRanges (start + byteSize s) rest
+    let offset' = fromMaybe offset (org s)
+     in (offset', s) : walkSectionRanges (offset' + byteSize s) rest
 
 sliceMem :: [Int] -> IntMap (Cell isa w) -> [(Int, Cell isa w)]
 sliceMem addrs memoryData = map cellAt addrs

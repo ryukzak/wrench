@@ -6,6 +6,7 @@ module Wrench.Translator.Parser.Misc (
     literal,
     byteLiteral,
     intLiteral,
+    sizeLiteral,
     wordLiteral,
     name,
     labelRef,
@@ -72,7 +73,7 @@ orgDirective :: String -> Parser Int
 orgDirective cstart = do
     void $ string ".org"
     hspace1
-    value <- intLiteral
+    value <- narrowed "an address" 0 (toInteger (maxBound :: Int))
     eol' cstart
     return value
 
@@ -110,6 +111,9 @@ byteLiteral = anyPattern "a byte"
 
 intLiteral :: Parser Int
 intLiteral = narrowed "an Int" (toInteger (minBound :: Int)) (toInteger (maxBound :: Int))
+
+sizeLiteral :: forall w. (Bounded w, Integral w) => Parser Int
+sizeLiteral = narrowed "a buffer size" 0 (min (toInteger (maxBound :: w)) (toInteger (maxBound :: Int)))
 
 -- | Any pattern the type's own bits can spell, read as signed or unsigned.
 anyPattern :: forall a. (FiniteBits a, Integral a) => Text -> Parser a

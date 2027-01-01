@@ -153,7 +153,7 @@ mkState branchInstr accVal =
                     , memorySize = 10
                     }
                 )
-     in initState 0 mem (mkStdGen 0)
+     in initState def 0 mem (mkStdGen 0)
 
 -- | The error, if any, after @load_imm dividend@ and @instr@ on a divisor at 9, before @halt@.
 divisionOutcome :: Acc32Isa Int32 Int32 -> Int32 -> Int32 -> Maybe Text
@@ -172,7 +172,7 @@ divisionOutcome instr dividend divisor =
                     }
                 )
         st :: Acc32St Int32
-        st = initState 0 mem (mkStdGen 0)
+        st = initState def 0 mem (mkStdGen 0)
      in leftToMaybe $ evalState (instructionStep >> instructionStep >> instructionFetch) st
 
 runBranch :: Acc32Isa Int32 Int32 -> Int32 -> Int

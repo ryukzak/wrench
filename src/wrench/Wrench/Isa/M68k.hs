@@ -461,7 +461,7 @@ raiseInternalError msg = modify $ \st@M68kSt{internalError} -> st{internalError 
 type instance MemOf (M68kSt w) = IoMem (M68kIsa w w) w
 
 instance (IsWord w) => InitState (M68kSt w) where
-    initState pc dump _randomGen =
+    initState _config pc dump _randomGen =
         M68kSt
             { pc
             , dataRegs = def

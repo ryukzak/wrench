@@ -12,7 +12,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Text.Megaparsec (parse)
 import Text.Megaparsec.Error (errorBundlePretty)
-import Wrench.Config (parseConfig)
+import Wrench.Config (Config, parseConfig)
 import Wrench.Isa.VliwIv
 import Wrench.Machine.Memory
 import Wrench.Machine.Types
@@ -410,7 +410,10 @@ rejected code range = do
 
 -- Test helper: Initial state for most tests
 st0 :: VliwIvSt Int32
-st0 = initState 0 (mkIoMem def (Mem 1000 def)) (mkStdGen 0)
+st0 = initialState def
+
+initialState :: Config -> VliwIvSt Int32
+initialState conf = initState conf 0 (mkIoMem def (Mem 1000 def)) (mkStdGen 0)
 
 withRegs :: [(Register, Int32)] -> VliwIvSt Int32
 withRegs pairs = st0{regs = fromList pairs}
@@ -589,11 +592,10 @@ timingTests =
         ]
     where
         timed = configured "{latency: {mul: 2, div: 8}, div_initiation_interval: 1}"
-        configured = either error id . configure
         parseTiming opts = parseConfig $ encodeUtf8 ("limit: 100\nmemory_size: 1000\nvliw: " <> opts :: Text)
-        configure opts = do
-            conf <- first toText $ parseTiming opts
-            configureIsa conf st0{regs = insert A0 24 $ insert A1 3 $ regs st0}
+        configured opts =
+            let st = initialState $ either (error . toText) id (parseTiming opts)
+             in st{regs = insert A0 24 $ insert A1 3 $ regs st}
         step code st =
             let result = simulate code st
              in maybe result error (internalError result)

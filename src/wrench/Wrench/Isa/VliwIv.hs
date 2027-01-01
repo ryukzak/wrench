@@ -584,20 +584,18 @@ setByte addr byte = do
 type instance MemOf (VliwIvSt w) = IoMem (VliwIvIsa w w) w
 
 instance (IsWord w) => InitState (VliwIvSt w) where
-    initState pc dump randomGen =
+    initState Config{cVliw} pc dump randomGen =
         VliwIvSt
             { alu1 = def
             , alu2 = def
             , mem = dump{mInstrFetchReads = const 1}
             , ctrl = Ctrl{pc, stopped = False, cycleNumber = 0}
             , regs = def
-            , config = def
+            , config = fromMaybe def cVliw
             , internalError = Nothing
             , randomGen
             , vliwLoad = emptyVliwLoad
             }
-
-    configureIsa Config{cVliw} st = Right st{config = fromMaybe def cVliw}
 
 instance (IsWord w) => Inspectable (VliwIvSt w) where
     type WordOf (VliwIvSt w) = w

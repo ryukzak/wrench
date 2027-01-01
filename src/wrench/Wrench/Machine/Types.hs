@@ -57,7 +57,7 @@ import Prelude qualified
 import Relude
 import Relude.Extra (keys)
 import System.Random (StdGen)
-import Wrench.Config (Config (..))
+import Wrench.Config (Config)
 import Wrench.Report.View (Stat, View)
 
 -- * State
@@ -150,11 +150,7 @@ instance (ByteSize t, Default t) => ByteSizeT t where
 type family MemOf st
 
 class InitState st where
-    initState :: Int -> MemOf st -> StdGen -> st
-
-    configureIsa :: Config -> st -> Either Text st
-    configureIsa Config{cVliw = Just _} _ = Left "The vliw section requires --isa vliw-iv"
-    configureIsa _ st = Right st
+    initState :: Config -> Int -> MemOf st -> StdGen -> st
 
 class Inspectable st where
     type WordOf st
