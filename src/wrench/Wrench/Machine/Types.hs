@@ -57,6 +57,7 @@ import Prelude qualified
 import Relude
 import Relude.Extra (keys)
 import System.Random (StdGen)
+import Wrench.Config (Config)
 import Wrench.Report.View (Stat, View)
 
 -- * State
@@ -149,7 +150,7 @@ instance (ByteSize t, Default t) => ByteSizeT t where
 type family MemOf st
 
 class InitState st where
-    initState :: Int -> MemOf st -> StdGen -> st
+    initState :: Config -> Int -> MemOf st -> StdGen -> st
 
 class Inspectable st where
     type WordOf st

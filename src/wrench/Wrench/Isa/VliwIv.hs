@@ -552,7 +552,7 @@ setByte addr byte = do
 type instance MemOf (VliwIvSt w) = IoMem (VliwIvIsa w w) w
 
 instance (IsWord w) => InitState (VliwIvSt w) where
-    initState pc dump randomGen =
+    initState _config pc dump randomGen =
         VliwIvSt
             { pc
             , mem = dump{mInstrFetchReads = const 1}
