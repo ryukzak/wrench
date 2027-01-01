@@ -3,6 +3,7 @@
 module Wrench.Isa.Wasm32.Test (tests) where
 
 import Control.Exception (ErrorCall (..), evaluate, try)
+import Data.Default (def)
 import Data.HashMap.Strict qualified as HashMap
 import Data.IntMap.Strict qualified as IntMap
 import Data.String.Interpolate (i)
@@ -357,7 +358,7 @@ runSourceIo streams src = do
     TranslatorResult{dump, labels} <- translate @Wasm32Isa @Int32 [resolveLocalNames] 1000 (repeat 0) "-" src
     pc <- maybeToRight "_start label should be defined." (HashMap.lookup "_start" labels)
     let ioDump = mkIoMem streams dump
-        st0 = initState (fromEnum pc) ioDump (mkStdGen 0)
+        st0 = initState def (fromEnum pc) ioDump (mkStdGen 0)
     runToHalt (2000 :: Int) st0
     where
         runToHalt :: Int -> Wasm32St Int32 -> Either Text (Wasm32St Int32)

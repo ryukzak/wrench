@@ -17,35 +17,17 @@ module Wrench.Report (
     showValues,
 ) where
 
-import Data.Aeson (FromJSON (..), Value (..), genericParseJSON, rejectUnknownFields)
-import Data.Aeson.Casing (aesonDrop, snakeCase)
 import Data.IntMap.Strict qualified as IM
 import Data.Map.Strict qualified as M
 import Data.Text qualified as T
 import Numeric (showHex)
 import Relude
 import Relude.Extra
+import Wrench.Config (ReportConf (..), ReportSlice (..))
 import Wrench.Machine.Memory
 import Wrench.Machine.Types
 import Wrench.Report.View
 import Wrench.Translator (TranslatorResult (..))
-
-data ReportConf = ReportConf
-    { rcName :: Maybe Text
-    -- ^ Optional name of the report.
-    -- Example: Just "My Report"
-    , rcSlice :: ReportSlice
-    -- ^ Specifies which part of the report to select.
-    -- Example: HeadSlice 10
-    , rcAssert :: Maybe Text
-    -- ^ Optional assertion string to compare the report against.
-    -- Example: Just "Expected output"
-    , rcView :: Maybe Text
-    }
-    deriving (Generic, Show)
-
-instance FromJSON ReportConf where
-    parseJSON = genericParseJSON $ (aesonDrop 2 snakeCase){rejectUnknownFields = True}
 
 -- | What a shared view sees: the ISA's 'StateEnv' plus the record and the run.
 data ReportEnv st = ReportEnv
@@ -281,25 +263,6 @@ prepareReport
             nospaces = T.unlines . map T.strip . T.lines . T.strip
 
 -----------------------------------------------------------
-
--- | Specifies which part of the report to select.
-data ReportSlice
-    = -- | Select the first 'n' records.
-      HeadSlice Int
-    | -- | Select all records.
-      AllSlice
-    | -- | Select the last 'n' records.
-      TailSlice Int
-    | -- | Select only the last record.
-      LastSlice
-    deriving (Show)
-
-instance FromJSON ReportSlice where
-    parseJSON (Array xs) | [String "head", Number n] <- toList xs = return $ HeadSlice $ round n
-    parseJSON (String "all") = return AllSlice
-    parseJSON (Array xs) | [String "tail", Number n] <- toList xs = return $ TailSlice $ round n
-    parseJSON (String "last") = return LastSlice
-    parseJSON _ = fail "Invalid slice format, expect: [\"head\", n], \"all\", [\"tail\", n], \"last\""
 
 -- | Pair each state record with the accesses the instruction that produced
 -- it made. One record per step, so consecutive totals differ by one
