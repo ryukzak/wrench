@@ -16,6 +16,7 @@ import Wrench.Config (Config, parseConfig)
 import Wrench.Isa.VliwIv
 import Wrench.Machine.Memory
 import Wrench.Machine.Types
+import Wrench.Report (renderIsaView)
 import Wrench.Translator.Parser.Types (MnemonicParser (..))
 import Wrench.Translator.Types (DerefMnemonic (..), Ref (..))
 
@@ -449,8 +450,21 @@ timingTests =
             let s = step "mul a2, a0, a1 / div a3, a0, a1 / / halt" (configured "{}")
             map (reg s) [A2, A3] @?= [72, 8]
             isHalted s @?= True
+        , testCase "pending counts down across both ALUs in completion order" $ do
+            let pending st = renderIsaView mempty st "vliw:pending"
+                s1 = step "div a2, a0, a1 / mul a3, a0, a1 / /" timed
+                s2 = step "div a4, a0, a1 / / /" s1
+            pending timed @?= Right "-"
+            pending s1 @?= Right "a3:1, a2:7"
+            pending s2 @?= Right "a2:6, a4:7"
+            pending (waitFor 6 s2) @?= Right "a4:1"
+            pending (waitFor 7 s2) @?= Right "-"
+        , testCase "an interval alone keeps the default latency" $ do
+            let s = step "div a2, a0, a1 / / /" (configured "{initiation_interval: {div: 2}}")
+            reg s A2 @?= 8
+            rejects "busy for div until cycle 2" "div a3, a0, a1 / / /" s
         , testCase "dividers accept new work and retire results independently" $ do
-            let initial = configured "{latency: {div: 4}, div_initiation_interval: 2}"
+            let initial = configured "{latency: {div: 4}, initiation_interval: {div: 2}}"
                 s1 = step "div a2, a0, a1 / / /" initial
                 s2 = step "/ div a3, a0, a0 / /" s1
                 s3 = step "div a4, a1, a1 / / /" s2
@@ -542,14 +556,14 @@ timingTests =
             rejects "a2 pending" "/ div a5, a2, a0 / /" s7
             rejects "ALU2 busy for add until cycle 10" "/ add t0, a0, a1 / /" s9
         , testCase "an interval of 2 permits the next division exactly two cycles later" $ do
-            let s = step "div a2, a0, a1 / / /" (configured "{latency: {div: 5}, div_initiation_interval: 2}")
+            let s = step "div a2, a0, a1 / / /" (configured "{latency: {div: 5}, initiation_interval: {div: 2}}")
             rejects "ALU1 busy for div until cycle 2" "div a3, a0, a1 / / /" s
             let issued = step "div a3, a0, a0 / / /" (step "/ / /" s)
             map (reg $ waitFor 2 issued) [A2, A3] @?= [8, 0]
             map (reg $ waitFor 4 issued) [A2, A3] @?= [8, 1]
         , testCase "the nth division writes at n * interval + latency" $
             forM_ [(l, i) | l <- [1 .. 9], i <- [1 .. 10]] $ \(latency, interval) -> do
-                let opts = "{latency: {div: " <> show latency <> "}, div_initiation_interval: " <> show interval <> "}"
+                let opts = "{latency: {div: " <> show latency <> "}, initiation_interval: {div: " <> show interval <> "}}"
                     destinations = [(A2, "a2"), (A3, "a3"), (A4, "a4"), (A5, "a5")]
                     program = concatMap (\(_, name) -> ("div " <> name <> ", a0, a1 / / /") : replicate (interval - 1) "/ / /") destinations
                     states = List.scanl' (flip step) (configured opts) (program <> replicate latency "/ / /")
@@ -557,7 +571,7 @@ timingTests =
                     forM_ (zip [0 ..] destinations) $ \(n, (r, _)) ->
                         reg st r @?= if t >= n * interval + latency then 8 else 0
         , testCase "a longer initiation interval survives an intervening single-cycle add" $ do
-            let s1 = step "div a2, a0, a1 / / /" (configured "{latency: {div: 1}, div_initiation_interval: 3}")
+            let s1 = step "div a2, a0, a1 / / /" (configured "{latency: {div: 1}, initiation_interval: {div: 3}}")
                 s2 = step "add a3, a2, a1 / / /" s1
             reg s2 A3 @?= 11
             rejects "busy for div until cycle 3" "div a4, a3, a1 / / /" s2
@@ -570,7 +584,7 @@ timingTests =
             isHalted end @?= True
             map (reg end) [A2, A3] @?= [8, 1]
         , testCase "only div pipelines, even with custom add and rem latencies" $ do
-            let s = step "add a2, a0, a1 / rem a3, a0, a1 / /" (configured "{latency: {add: 3, rem: 4}, div_initiation_interval: 1}")
+            let s = step "add a2, a0, a1 / rem a3, a0, a1 / /" (configured "{latency: {add: 3, rem: 4}, initiation_interval: {div: 1}}")
             rejects "ALU1 busy for add until cycle 3" "add a4, a0, a1 / / /" s
             rejects "ALU2 busy for div until cycle 4" "/ div a5, a0, a1 / /" s
             reg (waitFor 2 s) A2 @?= 27
@@ -579,19 +593,24 @@ timingTests =
                 [ "{latency: {mul: 0}}"
                 , "{latency: {add: -1}}"
                 , "{latency: {div: 1.5}}"
-                , "{div_initiation_interval: 0}"
-                , "{div_initiation_interval: -1}"
+                , "{initiation_interval: {div: 0}}"
+                , "{initiation_interval: {div: -1}}"
                 , "{latency: {mull: 2}}"
-                , "{mul_initiation_interval: 1}"
+                , "{initiation_interval: {mul: 1}}"
+                , "{initiation_interval: {div: 1, rem: 1}}"
+                , "{initiation_interval: {div: null}}"
+                , "{initiation_interval: 2}"
+                , "{initiation_interval: null}"
+                , "{latencies: {div: 8}}"
                 , "{latency: null}"
                 , "{latency: {div: null}}"
-                , "{div_initiation_interval: 1.5}"
+                , "{initiation_interval: {div: 1.5}}"
                 ]
             $ \opts ->
                 assertBool (toString opts) (isLeft $ parseTiming opts)
         ]
     where
-        timed = configured "{latency: {mul: 2, div: 8}, div_initiation_interval: 1}"
+        timed = configured "{latency: {mul: 2, div: 8}, initiation_interval: {div: 1}}"
         parseTiming opts = parseConfig $ encodeUtf8 ("limit: 100\nmemory_size: 1000\nvliw: " <> opts :: Text)
         configured opts =
             let st = initialState $ either (error . toText) id (parseTiming opts)

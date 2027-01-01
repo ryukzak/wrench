@@ -126,6 +126,7 @@ data Config = Config
     -- ^ Optional seed for random number generation.
     , cZeroMemoryInit :: Maybe Bool
     , cVliw :: Maybe VLIWConfig
+    -- ^ Optional ALU timings for VLIW-IV.
     }
     deriving (Generic, Show)
 

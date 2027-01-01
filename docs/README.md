@@ -282,9 +282,19 @@ Without a configuration file, `wrench` uses `limit: 1000` and `memory_size: 512`
 
 #### `vliw`
 
-The [VLIW-IV](vliw-iv.md#multi-cycle-alu-operations) simulator accepts per-instruction
-ALU latencies and a minimum interval between division starts on the same ALU.
-Omit this section for single-cycle execution or when using another ISA.
+[VLIW-IV](vliw-iv.md#multi-cycle-alu-operations) timing is optional. The
+following settings match the defaults. Unlisted operations take one cycle.
+If omitted, `initiation_interval.div` follows `latency.div`.
+
+```yaml
+vliw:
+  latency:
+    add: 1
+    mul: 1
+    div: 1
+  initiation_interval:
+    div: 1
+```
 
 #### `zero_memory_init`
 
